@@ -375,6 +375,73 @@ and REQUEST-HANDLERS go to `emagent-acp-connect'."
     (should closed)
     (should-not (emagent-acp-connection-session-list connection))))
 
+(ert-deftest emagent-acp-client-list-follows-next-cursor ()
+  "MUST follow nextCursor until it is missing, including empty pages.
+A page may list nothing and still carry a cursor, so the picker
+must not stop after an empty first page."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (listed nil))
+    (emagent-acp-session-list connection :cwd "/tmp/p"
+                              :on-success (lambda (s c) (setq listed (list s c))))
+    ;; Page 1: empty but paginated, like a discovery in progress.
+    (emagent-test-feed (emagent-client-test-rpc connection)
+                       (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                             :result '(:sessions [] :nextCursor "c2")))
+    (should (equal (plist-get (emagent-test-wire-last wire) :params)
+                   '(:cwd "/tmp/p" :cursor "c2")))
+    ;; Page 2: some sessions, still more to come.
+    (emagent-test-feed (emagent-client-test-rpc connection)
+                       (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                             :result '(:sessions [(:sessionId "a")] :nextCursor "c3")))
+    (should (equal (plist-get (emagent-test-wire-last wire) :params)
+                   '(:cwd "/tmp/p" :cursor "c3")))
+    ;; Page 3: the end, without a cursor.
+    (emagent-test-feed (emagent-client-test-rpc connection)
+                       (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                             :result '(:sessions [(:sessionId "b")])))
+    (should (equal listed '(((:sessionId "a") (:sessionId "b")) nil)))))
+
+(ert-deftest emagent-acp-client-list-single-page-with-cursor ()
+  "An explicit CURSOR asks for one page and the callbacks get it raw."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (listed nil))
+    (emagent-acp-session-list connection :cwd "/tmp/p" :cursor "c2"
+                              :on-success (lambda (s c) (setq listed (list s c))))
+    (should (equal (plist-get (emagent-test-wire-last wire) :params)
+                   '(:cwd "/tmp/p" :cursor "c2")))
+    (emagent-test-feed (emagent-client-test-rpc connection)
+                       (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                             :result '(:sessions [(:sessionId "a")] :nextCursor "c3")))
+    (should (equal listed '(((:sessionId "a")) "c3")))))
+
+(ert-deftest emagent-acp-client-list-stops-at-the-page-limit ()
+  "A cursor loop stops after `emagent-acp-session-list-page-limit' pages."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (listed nil)
+         (emagent-acp-session-list-page-limit 3))
+    (emagent-acp-session-list connection
+                              :on-success (lambda (s c) (setq listed t)))
+    (dotimes (_ 3)
+      (emagent-test-feed (emagent-client-test-rpc connection)
+                         (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                               :result '(:sessions [] :nextCursor "again"))))
+    (should listed)
+    (should (equal (length (emagent-test-wire-messages wire)) 4))))
+
+(ert-deftest emagent-acp-client-list-error-stops-the-pages ()
+  "A failed page reports the error and sends no further requests."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (failure nil) (success nil))
+    (emagent-acp-session-list connection
+                              :on-success (lambda (&rest _) (setq success t))
+                              :on-error (lambda (err) (setq failure err)))
+    (emagent-test-feed (emagent-client-test-rpc connection)
+                       (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                             :error '(:code -32001 :message "unavailable")))
+    (should (equal failure '(:code -32001 :message "unavailable")))
+    (should-not success)
+    (should (equal (length (emagent-test-wire-messages wire)) 2))))
+
 (ert-deftest emagent-acp-client-new-session-params ()
   "session/new sends absolute paths and an empty mcpServers array."
   (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair)))

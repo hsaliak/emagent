@@ -75,7 +75,7 @@ Client request:
 | ~session/new {cwd, mcpServers, [additionalDirectories], [systemPrompt]}~ | baseline | Returns ~sessionId~, and optionally ~configOptions~ and ~modes~. |
 | ~session/load {sessionId, cwd, mcpServers}~ | ~loadSession~ | The agent replays history as ~session/update~ (~user_message_chunk~, ~agent_message_chunk~, tool calls, ...) *before* it replies. |
 | ~session/resume {sessionId, cwd, mcpServers}~ | ~sessionCapabilities.resume~ | No replay. |
-| ~session/list {cwd?, cursor?}~ | ~sessionCapabilities.list~ | Returns ~sessions[]~ (~sessionId~, ~cwd~, ~title~, ~updatedAt~, ...) and ~nextCursor~. |
+| ~session/list {cwd?, cursor?}~ | ~sessionCapabilities.list~ | Returns ~sessions[]~ (~sessionId~, ~cwd~, ~title~, ~updatedAt~, ...) and ~nextCursor~. A page may be empty with a ~nextCursor~, so follow it until the agent omits it. |
 | ~session/close {sessionId}~ | ~sessionCapabilities.close~ | Idempotent. Treat ~-32002~ as success. |
 | ~session/delete {sessionId}~ | ~sessionCapabilities.delete~ | |
 | ~session/set_config_option {sessionId, configId, value}~ | the agent sent ~configOptions~ | The reply has the *complete* ~configOptions~ list. |
