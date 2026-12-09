@@ -213,6 +213,13 @@ The value `default' builds it from `emagent-send-on-return'; nil shows none."
   :type '(choice (const :tag "Default" default) (const :tag "None" nil) string)
   :group 'emagent)
 
+(defcustom emagent-send-on-return t
+  "Non-nil means RET in the input sends the prompt, as in a shell.
+The newline keys of `emagent-mode-map' then add a line.  When nil, RET
+adds a line and only \\[emagent-send] sends."
+  :type 'boolean
+  :group 'emagent)
+
 (defun emagent--placeholder-text ()
   "Return the hint for an empty input, or nil."
   (pcase emagent-placeholder
@@ -242,13 +249,6 @@ moved into the transcript to read stays where it is."
   "Ask before RET or \\[emagent-send] sends an input of more lines than this.
 nil never asks.  It guards against sending a large paste by accident."
   :type '(choice (const :tag "Never ask" nil) integer)
-  :group 'emagent)
-
-(defcustom emagent-send-on-return t
-  "Non-nil means RET in the input sends the prompt, as in a shell.
-The newline keys of `emagent-mode-map' then add a line.  When nil, RET
-adds a line and only \\[emagent-send] sends."
-  :type 'boolean
   :group 'emagent)
 
 (defface emagent-header-dim '((t :inherit shadow))
@@ -327,6 +327,18 @@ Newlines and every other control character, including the escape
 that starts a terminal sequence, become a space: agent text must not
 add a line, a heading or a control sequence."
   (string-trim (replace-regexp-in-string "[\0-\037\177\u0080-\u009f]+" " " (or text ""))))
+
+(defcustom emagent-title-width 48
+  "Maximum characters of a session title shown in the header line.
+A longer title is cut with an ellipsis.  nil shows it in full."
+  :type '(choice (const :tag "No limit" nil) natnum)
+  :group 'emagent)
+
+(defun emagent--truncate-title (title)
+  "Return TITLE cut to `emagent-title-width', for the header line."
+  (if (and emagent-title-width (> (length title) emagent-title-width))
+      (concat (substring title 0 emagent-title-width) "…")
+    title))
 
 (defun emagent--plist (object key)
   "Return the value of KEY in the UI plist of OBJECT.
@@ -419,6 +431,9 @@ OBJECT is a session or connection."
 
 ;;;; Rendering
 
+(defvar emagent--touched nil
+  "The lowest position that the current render changed, or nil.")
+
 (defun emagent--schedule (view &optional delay)
   "Render VIEW after DELAY seconds (default `emagent-render-interval').
 Renders are coalesced: an armed timer is kept."
@@ -451,8 +466,8 @@ FORCE shows an incomplete line at once."
           ;; and the output marker advances only over transcript text.
           (set-marker-insertion-type output t)
           (let ((inhibit-read-only t)
-                (buffer-undo-list t)
-                (emagent--touched before))
+                (buffer-undo-list t))
+            (setq emagent--touched before)
             (save-excursion
               (dolist (op ops)
                 (if (stringp op)
@@ -1539,7 +1554,8 @@ the model, the mode, the usage, and what waits for the user."
                               'face 'bold)
               (funcall dim " · ") (abbreviate-file-name (emagent--view-directory view))
               (if-let* ((title (and session (emagent-acp-session-title session))))
-                  (concat (funcall dim " · ") (emagent--one-line title))
+                  (concat (funcall dim " · ")
+                          (emagent--truncate-title (emagent--one-line title)))
                 "")
               "   " (mapconcat #'identity items (funcall dim " · "))
               (funcall dim (substitute-command-keys
@@ -1810,9 +1826,6 @@ read-only; type the next prompt below it and send it with
 
 ;;;; The input area
 
-(defvar emagent--touched nil
-  "The lowest position that the current render changed, or nil.")
-
 (defun emagent--touch (position)
   "Note that the current render changed the text from POSITION."
   (setq emagent--touched (min position (or emagent--touched position))))
@@ -1839,6 +1852,9 @@ read-only; type the next prompt below it and send it with
     (goto-char (point-max))
     (insert text)))
 
+(defvar-local emagent--history-index nil
+  "The position in `emagent-history' of the input, or nil.")
+
 (defun emagent-search-history ()
   "Replace the input with a prompt from the history that you pick.
 The candidates are the prompts that you sent, newest first; narrow
@@ -1854,9 +1870,6 @@ them as you type."
                     nil nil (and (not (string-search "\n" input)) input))))
       (emagent--set-input view choice)
       (setq emagent--history-index nil))))
-
-(defvar-local emagent--history-index nil
-  "The position in `emagent-history' of the input, or nil.")
 
 (defun emagent-previous-prompt (n)
   "Replace the input with the Nth previous prompt of the history.
@@ -2278,17 +2291,25 @@ returns them."
                    (run-at-time 0 nil #'emagent--pick-session view sessions))
      :on-error (lambda (err) (message "session/list: %s" (emagent--error-text err))))))
 
+(defun emagent--session-choice (info)
+  "Return (LABEL . INFO) for the listed SessionInfo INFO.
+The label leads with the title that the agent gave, and it always
+ends with the session id, so two choices never look or match the
+same.  Without a title, the id identifies the choice on its own."
+  (let* ((title (emagent-acp-json-value (plist-get info :title)))
+         (name (and (stringp title)
+                    (not (string-empty-p (emagent--one-line title)))
+                    (emagent--one-line title)))
+         (updated (emagent-acp-json-value (plist-get info :updatedAt)))
+         (parts (delq nil (list name
+                                (and (stringp updated) updated)
+                                (format "(%s)" (plist-get info :sessionId))))))
+    (cons (string-join parts "  ") info)))
+
 (defun emagent--pick-session (view sessions)
   "Ask for one of SESSIONS (SessionInfo plists) and open it for VIEW."
   (let* ((connection (emagent--view-connection view))
-         (choices (mapcar (lambda (info)
-                            (cons (format "%s  %s  (%s)"
-                                          (emagent--one-line (or (emagent-acp-json-value (plist-get info :title))
-                                                                 "untitled"))
-                                          (or (emagent-acp-json-value (plist-get info :updatedAt)) "")
-                                          (plist-get info :sessionId))
-                                  info))
-                          sessions))
+         (choices (mapcar #'emagent--session-choice sessions))
          (info (cdr (assoc (completing-read
                             "Session: "
                             (emagent--completion-table
@@ -2308,7 +2329,13 @@ returns them."
           (emagent-acp-agent-capability connection :sessionCapabilities :resume))
       (let* ((load (emagent-acp-agent-capability connection :loadSession))
              (new (emagent--make-view connection directory))
-             (attach (lambda (session) (emagent--attach new session))))
+             (title (emagent-acp-json-value (plist-get info :title)))
+             (attach (lambda (session)
+                       ;; The listing had a title that the agent may never
+                       ;; send again; keep it until an update replaces it.
+                       (when (and title (not (emagent-acp-session-title session)))
+                         (setf (emagent-acp-session-title session) title))
+                       (emagent--attach new session))))
         (funcall (if load #'emagent-acp-session-load #'emagent-acp-session-resume)
                  connection id directory
                  (if load :on-subscribe :on-success) attach
