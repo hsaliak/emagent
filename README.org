@@ -113,6 +113,11 @@ To add an agent, or to change a command, customize ~emagent-agents~:
                :environment ("MY_AGENT_MODE=strict")))
 #+end_src
 
+~:environment~ may also be a function of no arguments that returns the
+list. Emacs calls it when the agent starts, so the values can be looked
+up then; a daemon or GUI Emacs can read an API key with ~auth-source~
+that way instead of relying on the variables of your shell.
+
 * Use
 
 ~M-x emagent~ opens the chat of the current project, or returns to it.

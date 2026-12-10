@@ -9,6 +9,10 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   chat shows the agent's error, such as a missing credential, instead of
   =Agent exited: shutdown=.  A connection that already reported a failure
   no longer adds an exit note after it.
+- ~:environment~ in ~emagent-agents~ may be a function of no arguments.
+  Emacs calls it when the agent starts, so credentials can be read on
+  demand, for example with ~auth-source~, instead of being stored in the
+  agent list.
 
 * 2026-12-10
 

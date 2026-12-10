@@ -22,11 +22,16 @@
     ("Antigravity" :command ("agy" "acp")))
   "The ACP agents that `emagent' can start.
 Each entry is (NAME . PLIST).  PLIST has `:command', a list of
-strings, and optionally `:environment', a list of \"VAR=VALUE\"
-strings added to the environment of the agent."
+strings, and optionally `:environment', either a list of
+\"VAR=VALUE\" strings added to the environment of the agent, or a
+function of no arguments that returns that list.  The function is
+called each time the agent starts, so a value that Emacs has to
+read on demand, such as an API key in `auth-source', need not be
+stored here."
   :type '(alist :key-type (string :tag "Name")
                 :value-type (plist :options ((:command (repeat string))
-                                             (:environment (repeat string)))))
+                                             (:environment (choice (repeat string)
+                                                                  function)))))
   :group 'emagent)
 
 (defcustom emagent-default-agent nil
