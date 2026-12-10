@@ -656,14 +656,40 @@ Call ON-SUCCESS with the session, or ON-ERROR with the error."
     ("audio" (emagent-acp-agent-capability connection :promptCapabilities :audio))
     (_ nil)))
 
+(defconst emagent-acp-image-types
+  '(("png" . "image/png") ("jpg" . "image/jpeg") ("jpeg" . "image/jpeg")
+    ("gif" . "image/gif") ("webp" . "image/webp"))
+  "Alist (EXTENSION . MIME-TYPE) of the image files sent as image blocks.")
+
+(defun emagent-acp-image-mime-type (file)
+  "Return the MIME type of the image FILE by its extension, or nil."
+  (cdr (assoc (downcase (or (file-name-extension file) "")) emagent-acp-image-types)))
+
+(defun emagent-acp-image-block (data mime-type &optional uri)
+  "Return an image ContentBlock for the base64 DATA of MIME-TYPE.
+URI, when non-nil, names where the image came from."
+  (append (list :type "image" :mimeType mime-type :data data)
+          (when uri (list :uri uri))))
+
 (defun emagent-acp-file-block (connection file text)
   "Return the best ContentBlock that CONNECTION accepts for FILE.
+An image file becomes an image block when the agent accepts images.
 When TEXT is non-nil and the agent supports embedded context, embed
 it as the file contents.  Otherwise return a resource link."
-  (let ((uri (concat "file://" (expand-file-name file))))
-    (if (and text (emagent-acp-agent-capability connection :promptCapabilities :embeddedContext))
-        (emagent-acp-resource-block uri text)
-      (emagent-acp-resource-link-block uri (file-name-nondirectory file)))))
+  (let ((uri (concat "file://" (expand-file-name file)))
+        (mime-type (emagent-acp-image-mime-type file)))
+    (cond
+     ((and mime-type (emagent-acp-agent-capability connection :promptCapabilities :image))
+      (emagent-acp-image-block
+       (with-temp-buffer
+         (set-buffer-multibyte nil)
+         (insert-file-contents-literally file)
+         (base64-encode-region (point-min) (point-max) t)
+         (buffer-string))
+       mime-type uri))
+     ((and text (emagent-acp-agent-capability connection :promptCapabilities :embeddedContext))
+      (emagent-acp-resource-block uri text))
+     (t (emagent-acp-resource-link-block uri (file-name-nondirectory file))))))
 
 (cl-defun emagent-acp-prompt (session blocks &key on-done on-error)
   "Send the prompt BLOCKS (a list of ContentBlock plists) to SESSION.

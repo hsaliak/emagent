@@ -150,6 +150,26 @@ and REQUEST-HANDLERS go to `emagent-acp-connect'."
                                       (emagent-acp-resource-link-block "file:///a" "a")))
     (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/prompt"))))
 
+(ert-deftest emagent-acp-client-image-file-is-an-image-block ()
+  "An image file is sent as image bytes when the agent accepts images."
+  (let* ((file (make-temp-file "emagent-img" nil ".png"))
+         (bytes (unibyte-string 137 80 78 71 0 255)))
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'no-conversion))
+            (write-region bytes nil file nil 'silent))
+          (let* ((with (car (emagent-client-test-connect)))
+                 (without (car (emagent-client-test-connect :caps '(:promptCapabilities (:embeddedContext t)))))
+                 (block (emagent-acp-file-block with file nil)))
+            (should (equal (plist-get block :type) "image"))
+            (should (equal (plist-get block :mimeType) "image/png"))
+            (should (equal (base64-decode-string (plist-get block :data)) bytes))
+            (should (equal (plist-get block :uri) (concat "file://" file)))
+            (should (emagent-acp-block-supported-p with block))
+            (should (equal (plist-get (emagent-acp-file-block without file nil) :type)
+                           "resource_link"))))
+      (delete-file file))))
+
 (ert-deftest emagent-acp-client-wire-is-one-line-per-message ()
   "MUST 5: every message is one line of JSON."
   (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))

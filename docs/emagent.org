@@ -179,6 +179,12 @@ files as file links so the agent can open them.  Text files include
 their contents when the agent supports embedded context.
 =M-x emagent-attach-region=
 attaches the selected text from any buffer.
+=C-c C-p= (=M-x emagent-paste-image=) attaches the image on the clipboard.
+It reads the clipboard with =wl-paste= on Wayland, with =xclip= on X11,
+or from a graphical Emacs, and saves the image in
+~emagent-image-directory~.  In a graphical Emacs, =M-x yank-media= pastes
+the same way.  An image file, pasted or attached, goes out as an image
+block when the agent accepts images, and as a file link otherwise.
 
 ** Completion
 

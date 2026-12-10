@@ -160,6 +160,7 @@ Keys in the chat buffer:
 | ~C-c C-w~ | Show the diff, the latest turn and ~vc-dir~ in side windows. |
 | ~C-c C-e~ | Export the conversation to Org. |
 | ~C-c C-a~ | Attach a file. |
+| ~C-c C-p~ | Attach the clipboard image (needs ~wl-paste~, ~xclip~ or a graphical Emacs). |
 | ~C-c C-y~ | Copy the latest response, as Markdown. |
 | ~C-c C-n~ | Send the latest prompt again. |
 | ~C-c C-m~ | Change a config option, such as the model or the mode. |

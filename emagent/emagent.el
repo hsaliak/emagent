@@ -1731,6 +1731,8 @@ shows the sessions."
 (autoload 'emagent-export-org "emagent-review" nil t)
 (autoload 'emagent-review-after-turn "emagent-review")
 (autoload 'emagent-menu "emagent-menu" "Show the menu of this chat." t)
+(autoload 'emagent-paste-image "emagent-clipboard" nil t)
+(autoload 'emagent-clipboard-yank-media "emagent-clipboard")
 
 ;;;###autoload
 (defun emagent-next-active ()
@@ -1773,6 +1775,7 @@ location; elsewhere it does what Org does."
   "C-c C-y" #'emagent-yank-last-response
   "C-c C-n" #'emagent-resend-last
   "C-c C-a" #'emagent-attach-file
+  "C-c C-p" #'emagent-paste-image
   "C-c C-m" #'emagent-config
   "C-c C-d" #'emagent-diff-review
   "C-c C-v" #'emagent-transcript-review
@@ -1811,6 +1814,7 @@ read-only; type the next prompt below it and send it with
   (setq-local header-line-format '(:eval (emagent--header-line)))
   (setq-local org-startup-folded 'showall)
   (add-hook 'completion-at-point-functions #'emagent-complete-command nil t)
+  (yank-media-handler "image/.*" #'emagent-clipboard-yank-media)
   (add-hook 'completion-at-point-functions #'emagent-complete-file nil t)
   (add-hook 'window-configuration-change-hook #'emagent--window-change nil t)
   (font-lock-add-keywords
