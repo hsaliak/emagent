@@ -772,6 +772,53 @@
                                          (split-string body "\n")))
                      1)))))))
 
+(ert-deftest emagent-kill-unused-buffer-deletes-the-session ()
+  "Killing a chat that never sent a prompt deletes the empty session."
+  (let ((emagent-delete-empty-session t)
+        (emagent-test--caps '(:loadSession t :promptCapabilities nil
+                              :sessionCapabilities (:list t :delete t :close nil)))
+        deleted)
+    (emagent-test-with-chat chat
+      (cl-letf (((symbol-function 'emagent-acp-session-delete)
+                 (lambda (_connection id &rest _)
+                   (push id deleted)
+                   (remhash id (emagent-acp-connection-sessions
+                                (emagent-test-chat-connection chat))))))
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))))
+      (should (equal deleted (list (emagent-acp-session-id
+                                    (emagent-test-chat-session chat))))))))
+
+(ert-deftest emagent-kill-used-buffer-keeps-the-session ()
+  "A session that carried a turn is never deleted, even when empty now."
+  (let ((emagent-delete-empty-session t)
+        (emagent-test--caps '(:loadSession t :promptCapabilities nil
+                              :sessionCapabilities (:list t :delete t :close nil)))
+        deleted)
+    (emagent-test-with-chat chat
+      (cl-letf (((symbol-function 'emagent-acp-session-delete)
+                 (lambda (_connection id &rest _) (push id deleted))))
+        (emagent-test--prompt chat "hello")
+        (emagent-test--say chat "hi\n")
+        (emagent-test--end-turn chat)
+        (emagent-test--render chat)
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))))
+      (should-not deleted))))
+
+(ert-deftest emagent-kill-unused-buffer-off-option-keeps-session ()
+  "With \`emagent-delete-empty-session' nil, nothing is deleted."
+  (let ((emagent-delete-empty-session nil)
+        (emagent-test--caps '(:loadSession t :promptCapabilities nil
+                              :sessionCapabilities (:list t :delete t :close nil)))
+        deleted)
+    (emagent-test-with-chat chat
+      (cl-letf (((symbol-function 'emagent-acp-session-delete)
+                 (lambda (_connection id &rest _) (push id deleted))))
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))))
+      (should-not deleted))))
+
 ;;;; Lifecycle hooks
 
 (defvar emagent-test--queue nil

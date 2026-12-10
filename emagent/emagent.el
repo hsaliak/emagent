@@ -2017,10 +2017,45 @@ NAME is the buffer name; the default names the agent and directory."
     (run-hooks 'emagent--sessions-changed-hook)
     (emagent--update-global-mode-line)))
 
+(defcustom emagent-delete-empty-session t
+  "Non-nil deletes a never-used session when its last chat buffer dies.
+Opening a chat creates a session at once, so closing a buffer that
+never sent a prompt would otherwise leave an empty session in the
+agent's `session/list'.  Deletion needs the agent's advertised
+`sessionCapabilities.delete'; without it the empty session stays.
+A session that sent a prompt, received a replay, or still has views
+is never deleted."
+  :type 'boolean
+  :group 'emagent)
+
 (defun emagent--kill-buffer ()
-  "Detach the view of this buffer."
+  "Detach the view of this buffer.
+A session that never carried a turn is deleted, so that a chat the
+user only looked at does not leave an empty entry in the history."
   (when emagent--buffer-view
-    (emagent--detach emagent--buffer-view)))
+    (let ((session (emagent--view-session emagent--buffer-view)))
+      ;; Not yet attached, or the user wrote: keep the session.
+      (when (and emagent-delete-empty-session
+                 session
+                 (null (emagent-acp-session-transcript session))
+                 (null (emagent-acp-session-pending-permissions session))
+                 (null (cdr (emagent--session-views session)))
+                 (memq (emagent-acp-session-state session)
+                       '(idle loading)))
+        (setf (emagent-acp-session-state session) 'closed)
+        ;; Like `emagent-acp-session-close': forget the session, so the
+        ;; connection may close with the last view.
+        (remhash (emagent-acp-session-id session)
+                 (emagent-acp-connection-sessions
+                  (emagent-acp-session-connection session)))
+        (condition-case nil
+            (emagent-acp-session-delete
+             (emagent-acp-session-connection session)
+             (emagent-acp-session-id session)
+             :on-error (lambda (_err)))
+          ;; The agent does not advertise delete: keep the empty session.
+          (emagent-acp-unsupported nil)))
+      (emagent--detach emagent--buffer-view))))
 
 (defun emagent--kill-buffer-query ()
   "Ask before killing a chat buffer during a prompt turn."
