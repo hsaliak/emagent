@@ -901,6 +901,38 @@
           (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))))
       (should-not deleted))))
 
+;;;; Startup failures
+
+(ert-deftest emagent-failed-start-is-not-reported-as-an-exit ()
+  "The chat shows what the agent said, and not the shutdown after it.
+The two callbacks are the ones `emagent--connect' and `emagent-start'
+install, on a connection that fails its `initialize'."
+  (let* ((pair (emagent-test-rpc))
+         (connection (emagent-acp-connect
+                      :rpc (car pair) :name "fake"
+                      :on-error (lambda (connection err)
+                                  (emagent--run-waiting connection err))
+                      :on-exit #'emagent--exited))
+         (view (emagent--make-view connection temporary-file-directory)))
+    (unwind-protect
+        (progn
+          (emagent--when-ready
+           connection
+           (lambda () (emagent--new-session view))
+           (lambda (err)
+             (emagent--note view (format "Agent failed: %s"
+                                         (emagent--error-text err)))))
+          (emagent-test-feed (car pair)
+                             '(:jsonrpc "2.0" :id 0
+                               :error (:code -32600 :message "no login")))
+          (emagent--render view t)
+          (let ((text (with-current-buffer (emagent--view-buffer view)
+                        (buffer-string))))
+            (should (string-match-p "Agent failed: no login (-32600)" text))
+            (should-not (string-match-p "shutdown" text))))
+      (kill-buffer (emagent--view-buffer view))
+      (emagent-acp-disconnect connection))))
+
 ;;;; Lifecycle hooks
 
 (defvar emagent-test--queue nil

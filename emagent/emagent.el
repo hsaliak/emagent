@@ -2167,11 +2167,14 @@ when the input becomes empty or stops being empty."
     connection))
 
 (defun emagent--exited (connection event)
-  "Tell the views of CONNECTION that its agent exited with EVENT."
+  "Tell the views of CONNECTION that its agent exited with EVENT.
+A connection that failed already reported the agent's error through
+its start callback, so its exit is cleanup rather than news."
   (setq emagent--connections (delq connection emagent--connections))
-  (emagent--run-waiting connection (list :message (format "Agent exited: %s" event)))
-  (dolist (view (emagent--plist connection :emagent-views))
-    (emagent--note view (format "Agent exited: %s" event))))
+  (unless (eq (emagent-acp-connection-state connection) 'failed)
+    (emagent--run-waiting connection (list :message (format "Agent exited: %s" event)))
+    (dolist (view (emagent--plist connection :emagent-views))
+      (emagent--note view (format "Agent exited: %s" event)))))
 
 (defun emagent--error-text (err)
   "Return the message of the error plist ERR."
