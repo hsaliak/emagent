@@ -44,7 +44,12 @@ routed in each drain."
   :group 'emagent-acp)
 
 (defcustom emagent-acp-shutdown-grace 3
-  "Seconds to wait after SIGTERM before the agent process is killed."
+  "Seconds between the shutdown steps after the agent's stdin closes.
+After the EOF the agent gets the time to answer and act on the
+requests that are already in flight, such as the `session/delete'
+of a killed chat, and to exit on its own.  When it is still alive
+after this time, it gets SIGTERM, and after the same time again
+SIGKILL."
   :type 'number
   :group 'emagent-acp)
 
@@ -440,8 +445,11 @@ Return the `emagent-acp-rpc' object."
 
 (defun emagent-acp-rpc-shutdown (rpc)
   "Close RPC: close the agent's stdin, then stop its process group.
-The agent gets SIGTERM, then SIGKILL after
-`emagent-acp-shutdown-grace' seconds.  Safe to call twice."
+First the agent keeps `emagent-acp-shutdown-grace' seconds to
+answer and act on its in-flight requests, such as a
+`session/delete', and to exit on its own after the EOF.  Only a
+still living process gets SIGTERM, and after the same time again
+SIGKILL.  Safe to call twice."
   (let ((process (emagent-acp-rpc-process rpc)))
     (emagent-acp-rpc--closed rpc "shutdown")
     (when (and process (process-live-p process))
@@ -449,12 +457,17 @@ The agent gets SIGTERM, then SIGKILL after
       (let ((pid (process-id process)))
         ;; A negative pid signals the whole process group, so the
         ;; commands that the agent started stop too.
-        (ignore-errors (signal-process (- pid) 'SIGTERM))
-        (run-at-time emagent-acp-shutdown-grace nil
-                     (lambda ()
-                       (when (process-live-p process)
-                         (ignore-errors (signal-process (- pid) 'SIGKILL))
-                         (delete-process process))))))))
+        (run-at-time
+         emagent-acp-shutdown-grace nil
+         (lambda ()
+           (when (process-live-p process)
+             (ignore-errors (signal-process (- pid) 'SIGTERM))
+             (run-at-time
+              emagent-acp-shutdown-grace nil
+              (lambda ()
+                (when (process-live-p process)
+                  (ignore-errors (signal-process (- pid) 'SIGKILL))
+                  (delete-process process)))))))))))
 
 ;;;; Log
 

@@ -2192,7 +2192,16 @@ view's buffer go to `emagent-acp-session-new'.  Then call
                    (let ((buffer (emagent--view-buffer view)))
                      (if (not (buffer-live-p buffer))
                          ;; The chat was killed while the agent made it.
-                         (emagent-acp-session-close session)
+                         ;; The user never saw the session, so delete it
+                         ;; when the agent can, like an unused chat does;
+                         ;; `session/close' may keep its saved history.
+                         (condition-case nil
+                             (emagent-acp-session-delete
+                              (emagent-acp-session-connection session)
+                              (emagent-acp-session-id session)
+                              :on-error (lambda (_err)))
+                           (emagent-acp-unsupported
+                            (emagent-acp-session-close session)))
                        (emagent--plist-put session :emagent-unused-new-session t)
                        (emagent--attach view session)
                        (when-let* ((function (buffer-local-value 'emagent--on-session buffer)))

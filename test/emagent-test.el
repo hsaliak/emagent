@@ -575,18 +575,47 @@
     (should-not (emagent-acp-connection-live-p (emagent-test-chat-connection chat)))))
 
 (ert-deftest emagent-session-after-killed-view-is-closed ()
-  "A session that arrives after its chat buffer was killed is closed."
-  (emagent-test-with-chat chat
-    (let* ((view (emagent--make-view (emagent-test-chat-connection chat) temporary-file-directory))
-           (kill-buffer-query-functions nil))
-      (emagent--new-session view)
-      (kill-buffer (emagent--view-buffer view))
-      (emagent-test--reply chat (list :sessionId "late"))
-      (should-not (emagent--view-session view))
-      (should-not (gethash "late" (emagent-acp-connection-sessions
-                                   (emagent-test-chat-connection chat))))
-      ;; The other chat keeps the connection.
-      (should (emagent-acp-connection-live-p (emagent-test-chat-connection chat))))))
+  "A session that arrives after its chat buffer was killed is closed
+and deleted, like a session of an unused chat."
+  (let ((emagent-test--caps '(:loadSession t :promptCapabilities nil
+                                :sessionCapabilities (:list t :delete t :close nil))))
+    (emagent-test-with-chat chat
+      (let* ((view (emagent--make-view (emagent-test-chat-connection chat) temporary-file-directory))
+             deleted
+             (kill-buffer-query-functions nil))
+        (emagent--new-session view)
+        (cl-letf (((symbol-function 'emagent-acp-session-delete)
+                   (lambda (_connection id &rest _)
+                     (push id deleted)
+                     (remhash id (emagent-acp-connection-sessions
+                                  (emagent-test-chat-connection chat))))))
+          (kill-buffer (emagent--view-buffer view))
+          (emagent-test--reply chat (list :sessionId "late")))
+        (should (equal deleted (list "late")))
+        (should-not (emagent--view-session view))
+        (should-not (gethash "late" (emagent-acp-connection-sessions
+                                     (emagent-test-chat-connection chat))))
+        ;; The other chat keeps the connection.
+        (should (emagent-acp-connection-live-p (emagent-test-chat-connection chat)))))))
+
+(ert-deftest emagent-session-after-killed-view-without-delete-caps-is-closed ()
+  "Without `sessionCapabilities.delete', the late session is only closed."
+  (let ((emagent-test--caps '(:loadSession t :promptCapabilities nil
+                                :sessionCapabilities (:list t :close t))))
+    (emagent-test-with-chat chat
+      (let* ((view (emagent--make-view (emagent-test-chat-connection chat) temporary-file-directory))
+             closed
+             (kill-buffer-query-functions nil))
+        (emagent--new-session view)
+        (cl-letf (((symbol-function 'emagent-acp-session-close)
+                   (lambda (session &rest _)
+                     (push (emagent-acp-session-id session) closed))))
+          (kill-buffer (emagent--view-buffer view))
+          (emagent-test--reply chat (list :sessionId "late")))
+        (should (equal closed (list "late")))
+        (should-not (emagent--view-session view))
+        ;; The other chat keeps the connection.
+        (should (emagent-acp-connection-live-p (emagent-test-chat-connection chat)))))))
 
 (defun emagent-test--text ()
   "Return the text of the chat buffer, without the prompt."

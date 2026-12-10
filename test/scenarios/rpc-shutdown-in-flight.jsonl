@@ -1,0 +1,6 @@
+{"expect": {"method": "initialize"}}
+{"reply": {"result": {"protocolVersion": 1}}}
+{"expect": {"method": "ping"}}
+{"sleep": 1.5}
+{"reply": {"result": {}}}
+{"send": {"method": "shutdown-proof"}}

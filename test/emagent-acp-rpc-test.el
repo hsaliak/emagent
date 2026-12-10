@@ -273,6 +273,37 @@
                        -32603))
       (emagent-acp-rpc-shutdown rpc))))
 
+(ert-deftest emagent-acp-rpc-shutdown-lets-in-flight-finish ()
+  "Shutdown waits for the EOF; the agent acts on a request in flight.
+SIGTERM only follows after `emagent-acp-shutdown-grace', so the
+agent can answer and act on what it received before the transport
+closed, like a `session/delete' of a killed chat."
+  (let* ((emagent-acp-shutdown-grace 3)
+         (saw-reply nil)
+         (rpc (emagent-acp-rpc-start
+               :command (emagent-test-fake-agent-command "rpc-shutdown-in-flight")
+               :notification-handler
+               (lambda (_rpc method _params)
+                 (when (equal method "shutdown-proof")
+                   (setq saw-reply t))))))
+    (unwind-protect
+        (progn
+          (should (equal (emagent-acp-rpc-request-sync rpc "initialize" '(:protocolVersion 1) 10)
+                         '(:protocolVersion 1)))
+          ;; A request sent just before the shutdown must still reach
+          ;; the agent, which keeps running after the EOF.  The fake
+          ;; agent answers only after 1.5 s: an immediate SIGTERM would
+          ;; kill it first, as the old shutdown did.
+          (emagent-acp-rpc-request rpc "ping" nil)
+          (emagent-acp-rpc-shutdown rpc)
+          (should (emagent-test-wait (lambda () saw-reply) 6))
+          ;; The agent then exits on its own; no signal was needed.
+          (should (emagent-test-wait
+                   (lambda () (not (process-live-p
+                                    (emagent-acp-rpc-process rpc))))
+                   5)))
+      (emagent-acp-rpc-shutdown rpc))))
+
 (provide 'emagent-acp-rpc-test)
 
 ;;; emagent-acp-rpc-test.el ends here

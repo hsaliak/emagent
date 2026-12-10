@@ -4,6 +4,23 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
 
 * 2026-12-10
 
+- Make =emagent-acp-rpc-shutdown= give the agent the grace period after
+  the EOF before it sends any signal.  The shutdown used to SIGTERM the
+  agent at once, so a ~session/delete~ sent just before the transport
+  closed never ran: the agent died with the request still in its
+  stdin, and the empty session stayed on disk and in ~session/list~.
+  The agent now keeps ~emagent-acp-shutdown-grace~ (default 3 s) to
+  answer and act on its in-flight requests and to exit on its own;
+  SIGTERM follows only when it is still alive, and SIGKILL after the
+  same time again.  A traffic-log probe against rpi shows the delete
+  now receives its reply before the process exits.
+- Delete the session of a chat that is killed while the agent is still
+  creating it.  The dead-buffer branch of ~emagent--new-session~ sent
+  ~session/close~, which an agent may treat as keep-my-history: the
+  session the user never saw stayed in the list.  It now sends
+  ~session/delete~ like the cleanup of an unused chat does, and falls
+  back to ~session/close~ when the agent does not advertise
+  ~sessionCapabilities.delete~.
 - =C-c C-s= now replaces the current chat after the selected session opens.
   Chats with drafts, pending attachments, or other windows stay open.
   Use =C-u C-c C-s= to open a session and keep the source chat.  Set
