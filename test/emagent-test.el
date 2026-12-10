@@ -396,6 +396,73 @@
 
 ;;;; Many views and sessions
 
+(defun emagent-test--feed-list (chat sessions)
+  "Answer the last request on CHAT with the session/list result SESSIONS."
+  (emagent-test--reply chat (list :sessions (vconcat sessions))))
+
+(ert-deftest emagent-session-choice-labels ()
+  "The choice label leads with the title, else only the id names it."
+  (let ((label (lambda (info) (car (emagent--session-choice info)))))
+    ;; The agent gave a title.
+    (should (equal (funcall label '(:sessionId "s1" :cwd "/tmp/p"
+                                    :title "Fix the bug" :updatedAt "2025-01-02T03:04:05Z"))
+                   "Fix the bug  2025-01-02T03:04:05Z  (s1)"))
+    ;; No title: the id alone identifies the choice.
+    (should (equal (funcall label '(:sessionId "s2" :cwd "/tmp/proj"))
+                   "(s2)"))
+    ;; A blank or null title is no title.
+    (should (equal (funcall label '(:sessionId "s3" :cwd "/tmp/x" :title ""))
+                   "(s3)"))
+    (should (equal (funcall label '(:sessionId "s4" :cwd "/tmp/x" :title :null))
+                   "(s4)"))
+    ;; One-line only: a multiline title never breaks the heading.
+    (should (equal (funcall label '(:sessionId "s5" :cwd "/tmp/p"
+                                    :title "one\ntwo\n* three"))
+                   "one two * three  (s5)"))))
+
+(ert-deftest emagent-header-truncates-long-title ()
+  "The header line cuts a long title to `emagent-title-width'."
+  (let ((emagent-title-width 48)
+        (long (concat (make-string 48 ?x) "and much more")))
+    (should (equal (emagent--truncate-title long)
+                   (concat (make-string 48 ?x) "…")))
+    (should (equal (emagent--truncate-title (make-string 48 ?x))
+                   (make-string 48 ?x)))
+    (let ((emagent-title-width nil))
+      (should (equal (emagent--truncate-title long) long)))))
+
+(ert-deftest emagent-switch-session-loads-and-labels ()
+  "The picker labels by title when given and loads the chosen id."
+  (emagent-test-with-chat chat
+    (let (shown)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt table &rest _)
+                   (car (all-completions "" table))))
+                ((symbol-function 'pop-to-buffer)
+                 (lambda (buffer &rest _) (setq shown buffer))))
+        (emagent-test--with-timer-queue
+          (with-current-buffer (emagent--view-buffer (emagent-test-chat-view chat))
+            (emagent-switch-session))
+          (should (equal (plist-get (emagent-test-wire-last (emagent-test-chat-wire chat))
+                                    :method)
+                         "session/list"))
+          ;; The rpi agent sends no titles: the label is the directory.
+          (let ((dir (directory-file-name (expand-file-name temporary-file-directory))))
+            (emagent-test--feed-list
+             chat (list (list :sessionId "old" :cwd dir)
+                        '(:sessionId "named" :cwd "/tmp/p" :title "Named session")))
+            ;; completing-read picked the first choice, then the picker loads it.
+            (let ((params (plist-get (emagent-test-wire-last (emagent-test-chat-wire chat))
+                                     :params)))
+              (should (equal (plist-get params :sessionId) "old"))
+              (should (equal (plist-get params :cwd) dir)))
+            (should (bufferp shown))
+            (emagent-test--reply chat nil)
+            (should (equal (emagent-acp-session-title
+                            (gethash "old" (emagent-acp-connection-sessions
+                                             (emagent-test-chat-connection chat))))
+                           nil))))))))
+
 (ert-deftest emagent-two-sessions-one-connection ()
   "Two sessions on one connection render into their own buffers."
   (emagent-test-with-chat one
