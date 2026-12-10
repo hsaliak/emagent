@@ -77,6 +77,21 @@ option.  Change it for one session with \\[emagent-set-permission-policy]."
   :type '(choice (const ask) (const allow) (const reject))
   :group 'emagent)
 
+(defcustom emagent-paste-file-threshold nil
+  "Pastes above this size are attached as a file instead of inserted.
+nil means never.  Otherwise a cons (CHARACTERS . LINES): a paste with
+more characters or more lines than that goes to a file."
+  :type '(choice (const :tag "Never" nil)
+                 (cons :tag "Above"
+                       (integer :tag "Characters")
+                       (integer :tag "Lines")))
+  :group 'emagent)
+
+(defcustom emagent-paste-directory (locate-user-emacs-file "emagent/pastes/")
+  "Directory where long pastes are saved as text files."
+  :type 'directory
+  :group 'emagent)
+
 (defcustom emagent-history-file (locate-user-emacs-file "emagent-history.el")
   "File that keeps the prompt history between Emacs sessions."
   :type 'file
@@ -1733,6 +1748,8 @@ shows the sessions."
 (autoload 'emagent-menu "emagent-menu" "Show the menu of this chat." t)
 (autoload 'emagent-paste-image "emagent-clipboard" nil t)
 (autoload 'emagent-clipboard-yank-media "emagent-clipboard")
+(autoload 'emagent-yank "emagent-paste" nil t)
+(autoload 'emagent-xterm-paste "emagent-paste" nil t)
 
 ;;;###autoload
 (defun emagent-next-active ()
@@ -1776,6 +1793,8 @@ location; elsewhere it does what Org does."
   "C-c C-n" #'emagent-resend-last
   "C-c C-a" #'emagent-attach-file
   "C-c C-p" #'emagent-paste-image
+  "<remap> <yank>" #'emagent-yank
+  "<xterm-paste>" #'emagent-xterm-paste
   "C-c C-m" #'emagent-config
   "C-c C-d" #'emagent-diff-review
   "C-c C-v" #'emagent-transcript-review

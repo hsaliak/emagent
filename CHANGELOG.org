@@ -23,6 +23,9 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
 - Send an attached image file as an ACP image block when the agent has
   ~promptCapabilities.image~, instead of a file link that the agent could not
   open outside the session roots. ~emagent-acp-file-block~ does it.
+- Add ~emagent-paste-file-threshold~ (nil by default). A paste above it, with
+  =C-y= or a terminal paste, is saved as a text file and attached to the next
+  prompt instead of filling the input.
 
 - Support =C-u= handoff in diff and transcript review buffers (=C-u C-c C-c=
   and =C-u C-c C-h=) to send a diff, hunk, or transcript review to a different
