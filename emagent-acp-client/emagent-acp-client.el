@@ -476,22 +476,72 @@ params.  ON-SUBSCRIBE, ON-SUCCESS and ON-ERROR are callbacks."
        (setf (emagent-acp-session-state session) 'closed)
        (when on-error (funcall on-error err))))))
 
+(defcustom emagent-acp-session-list-page-limit 20
+  "Maximum number of `session/list' pages to follow in one listing.
+The safety stop keeps a broken cursor from spinning forever."
+  :type 'natnum
+  :group 'emagent-acp)
+
 (cl-defun emagent-acp-session-list (connection &key cwd cursor on-success on-error)
   "List sessions on CONNECTION.  Requires `sessionCapabilities.list'.
-CWD filters by directory.  CURSOR continues a previous page.  Call
-ON-SUCCESS with (SESSIONS NEXT-CURSOR), where SESSIONS is a list of
-SessionInfo plists, or ON-ERROR with the error."
+CWD filters by directory.  Call ON-SUCCESS with (SESSIONS
+NEXT-CURSOR), where SESSIONS is the list of SessionInfo plists from
+all pages, or ON-ERROR with the error.
+
+The agent paginates and MAY reply with an empty page that carries a
+NEXT-CURSOR, so follow `nextCursor' until the agent omits it, as
+ACP v1 requires.  CURSOR asks for one page and the callbacks get
+that page unchanged, for callers that paginate themselves."
   (emagent-acp--require connection "session/list" :sessionCapabilities :list)
-  (emagent-acp-rpc-request
-   (emagent-acp-connection-rpc connection) "session/list"
-   (append (when cwd (list :cwd (emagent-acp--absolute-directory cwd)))
-           (when cursor (list :cursor cursor)))
-   :on-success
+  (if cursor
+      (emagent-acp-session-list--page connection cwd cursor on-success on-error)
+    (emagent-acp-session-list--all connection cwd nil on-success on-error 0 nil)))
+
+(defun emagent-acp-session-list--all (connection cwd cursor on-success on-error pages sessions)
+  "Collect the remaining `session/list' pages of CONNECTION and call ON-SUCCESS.
+CWD filters by directory.  CURSOR continues a previous page, or nil
+to start at the first page.  PAGES counts the fetched pages and
+SESSIONS accumulates the SessionInfo plists.  A page may list
+nothing and still carry a NEXT-CURSOR: discovery continues after
+it.  Stop after `emagent-acp-session-list-page-limit' pages, so a
+broken cursor cannot spin forever."
+  (emagent-acp-session-list--request
+   connection cwd cursor
+   (lambda (result)
+     (let* ((batch (append (emagent-acp-json-value (plist-get result :sessions)) nil))
+            (next-cursor (emagent-acp-json-value (plist-get result :nextCursor)))
+            (sessions (append sessions batch))
+            (pages (1+ pages)))
+       (cond
+        ((and next-cursor (< pages emagent-acp-session-list-page-limit))
+         (emagent-acp-session-list--all
+          connection cwd next-cursor on-success on-error pages sessions))
+        (t
+         (when on-success (funcall on-success sessions next-cursor))))))
+   on-error))
+
+(defun emagent-acp-session-list--page (connection cwd cursor on-success on-error)
+  "Fetch one `session/list' page for CURSOR on CONNECTION, CWD filtered.
+The transport calls ON-SUCCESS with the result, so unpack it into
+the (SESSIONS NEXT-CURSOR) arguments that the caller expects."
+  (emagent-acp-session-list--request
+   connection cwd cursor
    (lambda (result)
      (when on-success
        (funcall on-success
                 (append (emagent-acp-json-value (plist-get result :sessions)) nil)
                 (emagent-acp-json-value (plist-get result :nextCursor)))))
+   on-error))
+
+(defun emagent-acp-session-list--request (connection cwd cursor on-success on-error)
+  "Send one `session/list' request on CONNECTION with CWD and CURSOR.
+The transport calls ON-SUCCESS with the result and ON-ERROR with
+the error plist."
+  (emagent-acp-rpc-request
+   (emagent-acp-connection-rpc connection) "session/list"
+   (append (when cwd (list :cwd (emagent-acp--absolute-directory cwd)))
+           (when cursor (list :cursor cursor)))
+   :on-success on-success
    :on-error on-error))
 
 (cl-defun emagent-acp-session-close (session &key on-done)

@@ -2,6 +2,15 @@
 
 Notable changes to ~emagent~ and ~emagent-acp-client~.
 
+* 2026-12-10
+
+- Follow ~nextCursor~ in ~emagent-acp-session-list~: a page may be empty and
+  still carry a cursor, so the picker saw no sessions on such an agent
+  (rpi-acp discovers incrementally). Without an explicit ~:cursor~, the client
+  now collects every page before it calls ~on-success~; with ~:cursor~, it
+  fetches that single page. A page-limit user option
+  (~emagent-acp-session-list-page-limit~) stops a broken cursor loop.
+
 * 2026-12-08
 
 - Support =C-u= handoff in diff and transcript review buffers (=C-u C-c C-c=
