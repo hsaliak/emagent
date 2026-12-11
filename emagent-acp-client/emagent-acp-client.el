@@ -546,24 +546,34 @@ the error plist."
    :on-success on-success
    :on-error on-error))
 
-(cl-defun emagent-acp-session-close (session &key on-done)
+(cl-defun emagent-acp-session-close (session &key delete on-done)
   "Close SESSION on its agent and forget it.
-Uses `session/close' when the agent supports it.  A -32002 reply
-counts as success.  ON-DONE is called with no argument."
-  (let ((connection (emagent-acp-session-connection session)))
-    (emagent-acp--cancel-permissions session)
-    (remhash (emagent-acp-session-id session)
-             (emagent-acp-connection-sessions connection))
-    (setf (emagent-acp-session-state session) 'closed)
-    (emagent-acp--notify session (list :type 'state))
-    (if (and (emagent-acp-connection-live-p connection)
-             (emagent-acp-agent-capability connection :sessionCapabilities :close))
-        (emagent-acp-rpc-request
-         (emagent-acp-connection-rpc connection) "session/close"
-         (list :sessionId (emagent-acp-session-id session))
-         :on-success (lambda (_) (when on-done (funcall on-done)))
-         :on-error (lambda (_) (when on-done (funcall on-done))))
-      (when on-done (funcall on-done)))))
+With DELETE, use `session/delete' when the agent supports it, so the
+session also leaves `session/list'.  Otherwise use `session/close'
+when the agent supports it.  Any reply, an error included, counts as
+done: the session is forgotten either way.  ON-DONE is called with no
+argument.  Closing a closed session only calls ON-DONE."
+  (if (eq (emagent-acp-session-state session) 'closed)
+      (when on-done (funcall on-done))
+    (let* ((connection (emagent-acp-session-connection session))
+           (id (emagent-acp-session-id session))
+           (done (lambda (&rest _) (when on-done (funcall on-done))))
+           (method (cond
+                    ((not (emagent-acp-connection-live-p connection)) nil)
+                    ((and delete (emagent-acp-agent-capability
+                                  connection :sessionCapabilities :delete))
+                     "session/delete")
+                    ((emagent-acp-agent-capability connection :sessionCapabilities :close)
+                     "session/close"))))
+      (emagent-acp--cancel-permissions session)
+      (remhash id (emagent-acp-connection-sessions connection))
+      (setf (emagent-acp-session-state session) 'closed)
+      (emagent-acp--notify session (list :type 'state))
+      (if method
+          (emagent-acp-rpc-request (emagent-acp-connection-rpc connection) method
+                                   (list :sessionId id)
+                                   :on-success done :on-error done)
+        (funcall done)))))
 
 (cl-defun emagent-acp-session-delete (connection session-id &key on-success on-error)
   "Delete SESSION-ID on CONNECTION.  Requires `sessionCapabilities.delete'.

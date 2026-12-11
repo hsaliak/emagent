@@ -496,8 +496,9 @@ RESOLVE, forget the cached project roots and look them up again."
       (dolist (view (emagent--session-views session))
         (let ((kill-buffer-query-functions nil))
           (kill-buffer (emagent--view-buffer view))))
-      (unless (eq (emagent-acp-session-state session) 'closed)
-        (emagent-acp-session-close session))
+      ;; Killing the last chat closed the session already; this is for
+      ;; a session that no chat shows.
+      (emagent-acp-session-close session)
       (emagent-sessions-refresh))))
 
 (defun emagent-sessions--when (property command)

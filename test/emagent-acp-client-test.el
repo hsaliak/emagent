@@ -415,6 +415,58 @@ error that the agent had sent."
     (should closed)
     (should-not (emagent-acp-connection-session-list connection))))
 
+(ert-deftest emagent-acp-client-close-with-delete ()
+  "DELETE sends session/delete when advertised and forgets the session at once.
+Pending permissions are cancelled first, as for a plain close, and
+ON-DONE runs on the reply, an error included."
+  (let* ((respond nil)
+         (pair (emagent-client-test-connect
+                :caps '(:sessionCapabilities (:close nil :delete nil))
+                :permission (lambda (_s _p r) (setq respond r))))
+         (connection (car pair)) (wire (cdr pair))
+         (session (emagent-client-test-session connection wire))
+         (done nil))
+    (emagent-test-feed (emagent-client-test-rpc connection) (emagent-client-test--permission 9))
+    (should (emagent-acp-session-pending-permissions session))
+    (emagent-acp-session-close session :delete t :on-done (lambda () (setq done t)))
+    (let ((sent (emagent-test-wire-last wire)))
+      (should (equal (plist-get sent :method) "session/delete"))
+      (should (equal (plist-get (plist-get sent :params) :sessionId) "s1"))
+      (should (eq (emagent-acp-session-state session) 'closed))
+      (should-not (emagent-acp-session-pending-permissions session))
+      (should respond)
+      (should-not (emagent-acp-connection-session-list connection))
+      (should-not done)
+      (emagent-test-feed (emagent-client-test-rpc connection)
+                         (list :jsonrpc "2.0" :id (plist-get sent :id)
+                               :error '(:code -32603 :message "no")))
+      (should done))))
+
+(ert-deftest emagent-acp-client-close-picks-one-method ()
+  "Close sends the one teardown request the agent supports, or none.
+DELETE prefers session/delete, then falls back to session/close.  A
+second close sends nothing and only calls ON-DONE."
+  (pcase-dolist (`(,caps ,delete ,expected)
+                 '(((:close nil :delete nil) t "session/delete")
+                   ((:close nil :delete nil) nil "session/close")
+                   ((:close nil) t "session/close")
+                   (nil t nil)))
+    (let* ((pair (emagent-client-test-connect :caps (list :sessionCapabilities caps)))
+           (connection (car pair)) (wire (cdr pair))
+           (session (emagent-client-test-session connection wire))
+           (count (length (emagent-test-wire-messages wire)))
+           (done 0))
+      (dotimes (_ 2)
+        (emagent-acp-session-close session :delete delete :on-done (lambda () (cl-incf done))))
+      (ert-info ((format "%S" (list caps delete)))
+        (should (equal (mapcar (lambda (m) (plist-get m :method))
+                               (nthcdr count (emagent-test-wire-messages wire)))
+                       (and expected (list expected))))
+        ;; The request, when sent, is still waiting for its reply.
+        (should (= done (if expected 1 2)))
+        (should (eq (emagent-acp-session-state session) 'closed))
+        (should-not (emagent-acp-connection-session-list connection))))))
+
 (ert-deftest emagent-acp-client-list-follows-next-cursor ()
   "MUST follow nextCursor until it is missing, including empty pages.
 A page may list nothing and still carry a cursor, so the picker
