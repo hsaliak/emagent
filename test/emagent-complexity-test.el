@@ -30,6 +30,13 @@
   (should (equal (emagent-complexity-test--measure '(mapcar (lambda (x) (when x x)) l))
                  '(2 . 2))))
 
+(ert-deftest emagent-complexity-counts-wrapped-lambdas ()
+  "Function wrappers preserve decisions and nesting in the lambda body."
+  (dolist (wrapper '(function cl-function))
+    (should (equal (emagent-complexity-test--measure
+                    `(,wrapper (lambda (x) (when x (work)))))
+                   '(2 . 2)))))
+
 (ert-deftest emagent-complexity-counts-switches-once ()
   "A `cond' costs once for cognition, and once per clause for paths.
 A catch-all clause is not a decision."

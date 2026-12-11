@@ -134,10 +134,10 @@ of one operator costs 1 in all."
     (let ((head (car form)))
       (cond
        ((memq head '(quote \`)) nil)
-       ((eq head 'function)
+       ((memq head '(function cl-function))
         (when (eq (car-safe (nth 1 form)) 'lambda)
           (emagent-complexity--walk (nth 1 form) nesting)))
-       ((memq head '(lambda cl-function))
+       ((eq head 'lambda)
         (emagent-complexity--walk-list (cddr form) (1+ nesting)))
        ((memq head emagent-complexity--conditionals)
         (emagent-complexity--walk-conditional form nesting))
