@@ -50,6 +50,11 @@
       (should-not (emagent-acp-traffic-timer recorder))
       (should (= 1 (length (emagent-acp-traffic-read file)))))))
 
+(ert-deftest emagent-acp-traffic-redacts-inside-a-secret-object ()
+  "A secret key whose value is an object is redacted inside, not whole."
+  (should (equal (emagent-acp-traffic-redact '(:token (:apiKey "s" :kind "bearer")))
+                 (list :token (list :apiKey emagent-acp-traffic-redacted :kind "bearer")))))
+
 (ert-deftest emagent-acp-traffic-redacts-secrets ()
   "Auth methods keep only id, name and type; env and header values go."
   (let* ((emagent-acp-traffic--paths '(("/tmp/u1/T" . "$TMPDIR") ("/home/me" . "~")))

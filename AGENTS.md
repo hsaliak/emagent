@@ -125,6 +125,9 @@ regression of more than 10% needs an explanation.
 - Key bindings follow the Emacs rules. Major modes use `C-c C-LETTER`.
   `C-c LETTER` is for users.
 - Do not use `sit-for` or `sleep-for` in library code.
+- Keep each definition at cyclomatic complexity 15 or less and cognitive
+  complexity 20 or less (`make complexity`, run in CI). Split a function
+  that grows past them into named helpers. Do not raise the limits.
 
 ## Tests
 
@@ -149,6 +152,7 @@ regression of more than 10% needs an explanation.
 make compile      # byte-compile, warnings are errors
 make lint-deps    # once: install package-lint into .lint/ (network)
 make lint         # checkdoc and package-lint (if installed)
+make complexity   # fail on a definition over cyclomatic 15 or cognitive 20
 make test         # ERT, offline
 make bench        # performance benchmarks
 make live AGENT=claude   # opt-in, real agent

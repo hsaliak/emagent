@@ -28,3 +28,5 @@ jobs:
           version: ${{ matrix.emacs }}
       - name: Compile and run ERT tests
         run: make test
+      - name: Check complexity
+        run: make complexity
