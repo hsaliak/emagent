@@ -54,6 +54,22 @@
     (emagent-test--end-turn chat)
     (should (string-suffix-p "partial\nnext line *b*\n" (emagent-test--body chat)))))
 
+(ert-deftest emagent-blank-lines-survive-chunk-boundaries ()
+  "Preserve empty lines and Unicode text across arbitrary transport chunks."
+  (let ((text "\n\n猫 **bold**\n\n```text\n\nλ\n\n```\n\nend\n\n"))
+    (dolist (size '(1 4 4096))
+      (emagent-test-with-chat chat
+        (emagent-test--prompt chat "x")
+        (let ((start 0) (emagent-flush-delay 3600))
+          (while (< start (length text))
+            (emagent-test--say chat (substring text start (min (length text) (+ start size))))
+            (emagent--render (emagent-test-chat-view chat))
+            (setq start (+ start size))))
+        (emagent-test--end-turn chat)
+        (should (equal (emagent-test--body chat)
+                       (concat "* You\nx\n* Assistant\n\n\n猫 *bold*\n\n"
+                               "#+begin_src text\n\nλ\n\n#+end_src\n\nend\n\n")))))))
+
 (ert-deftest emagent-structure-waits-for-newline ()
   "A partial line that may start a fence or heading is never flushed early."
   (emagent-test-with-chat chat

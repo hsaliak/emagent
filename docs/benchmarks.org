@@ -1,0 +1,97 @@
+#+title: Benchmark investigation
+
+* 2026-12-11: GC attribution and fixture retention
+
+Measured with ~make bench~, Emacs 30.2, batch ~gc-cons-threshold~ 800000
+and ~gc-cons-percentage~ 1.0.  GC settings and numeric performance limits
+were not changed.  These are single-run observations, not statistical
+estimates or interactive redisplay measurements.
+
+** Before and after
+
+The baseline below was captured before this change.  The after column is
+the last run after releasing duplicate fixture strings.  All total-time
+targets passed in both runs.  The final run still failed one pause limit:
+the eight-chat render took 15.02 ms, including 14.95 ms of GC, against
+15 ms.  An earlier intermediate revision passed once, but later runs
+crossed the boundary again; this is not evidence of a reliable latency fix.
+
+| Workload | Before total (ms) | After total (ms) | Total limit (ms) | Before longest call (ms) | After longest call (ms) | Pause limit (ms) |
+|---------+-------------------+------------------+------------------+--------------------------+-------------------------+------------------|
+| Filter, 10k | 5.1 | 5.2 | 50 | 0.22 | 0.24 | none |
+| Dispatch, 10k | 3.7 | 3.7 | 50 | 3.67 | 3.69 | 15 |
+| 1 MB, four-character messages | 299.2 | 441.1 | 2000 | 30.04 | 7.08 | 15 |
+| Client, 500 tools | 4.4 | 7.1 | 200 | 1.99 | 1.95 | 15 |
+| Client, eight sessions | 58.0 | 83.2 | 500 | 0.03 | 11.92 | 15 |
+| Terminal, 10 MB | 14.8 | 18.4 | 1000 | 0.02 | 0.01 | 15 |
+| UI, 1 MB Markdown | 65.4 | 60.9 | 250 | 11.96 | 12.31 | 15 |
+| UI, 500 tools | 98.3 | 99.7 | 200 | 1.56 | 1.58 | 15 |
+| UI, eight chats, render every read | 187.9 | 194.8 | 1000 | 15.35 | 15.02 | 15 |
+| UI, eight chats, render every four reads | 103.9 | 93.3 | 1000 | 15.37 | 14.07 | 15 |
+| UI, visible window | 59.3 | 64.1 | 250 | 0.28 | 13.07 | 15 |
+| UI, 8 MB with a 500 KB display cap | 593.2 | 522.1 | 1500 | 17.57 | 15.40 | 20 |
+
+The old gate exempted filter calls, so the 30.04 ms and 15.37 ms filter
+pauses above passed.  The new gate includes them.  Maximum time excluding
+GC is diagnostic only; a collection cannot turn a failing pause into a
+pass by being subtracted.
+
+Regressions above 10% need context:
+
+- The tiny-chunk workload now retains a bounded cycle of input instead
+  of the complete 40+ MB JSON stream.  The same 262144 messages arrive in
+  the same 4 KB read boundaries.  With the smaller live heap, the batch
+  percentage-based GC trigger fires more often: 25 collections totalling
+  156.1 ms, versus one taking 30.0 ms.  Total runtime increases about 47%,
+  while the largest pause falls to 7.08 ms.
+- Releasing the duplicate eight-session fixture makes two collections
+  occur during the workload instead of zero, costing 20.0 ms.  The client
+  keeps the canonical transcript as before.
+- Per-phase GC and work accounting adds measurement overhead, especially
+  to thousands of individually timed, very short tool-input and terminal
+  calls.  Those totals rise by about 61% and 24%; the production paths
+  for those operations were not changed.  These totals include harness
+  overhead and should not be read as isolated library regressions.
+
+** Allocation and retention findings
+
+The built-in memory profiler, enabled around ~emagent-bench--run-ui~,
+attributed most sampled allocation bytes to rendering.  Markdown
+conversion, regexp replacement, line splitting, JSON parsing, and buffer
+growth contribute.  Sampled byte counts include buffer allocation and
+are not a measure of GC-managed live objects.  Switching streamed line
+splitting to ~string-lines~ removes per-line regexp searches; it does
+not eliminate the line strings or the converted output strings.
+
+The new allocation counters come from ~memory-use-counts~ around each
+timed workload.  For the final 1 MB UI run they report 300252 conses,
+270077 strings, and 11607834 string characters.  Fixture construction is
+outside these counters; measurement overhead is inside.  Phase GC totals
+exclude collections during loop and measurement bookkeeping outside the
+timed phase calls; the workload GC total includes them.
+
+Batch replays do not run the event loop.  Session-created notification
+timers could therefore retain views, connections, and transcripts from
+previous workloads after their buffers were killed.  Each workload now
+cancels its outstanding timers, including idle timers, and cleans up new
+chat buffers even when assertions fail.  Timers and buffers predating the
+workload are preserved.  Temporary duplicate traffic strings are released
+before measurement.
+
+The transcript display cap does not cap the canonical session model.
+The model retains message chunks for transcript access and reopening
+views; changing that would require a separate retention policy.  This
+change preserves those semantics.
+
+** Validation and remaining limit
+
+Regression tests cover GC attribution, independent work peaks, filter
+pause enforcement, total-time enforcement, fixture cleanup on success
+and error, preserved message counts and payload bytes, and blank lines
+and Unicode across chunk boundaries.  The offline suite passes 275 tests.
+
+Emacs GC cannot be preempted by the dispatch time budget.  A strict 15 ms
+wall-clock ceiling remains sensitive to heap size and machine load.
+Further work must reduce measured allocation or retention, or explicitly
+revise the responsiveness target; neither disabling GC nor excluding its
+time is an equivalent fix.

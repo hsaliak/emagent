@@ -2,6 +2,15 @@
 
 Notable changes to ~emagent~ and ~emagent-acp-client~.
 
+* 2026-12-11
+
+- Report per-phase garbage collection time, maximum time excluding GC,
+  and allocation counts in ~make bench~.  Pause limits now include the
+  filter.  Isolate workload timers and bound the tiny-chunk traffic fixture
+  so earlier fixtures do not distort later collections.
+- Use literal line splitting when rendering streamed Markdown, preserving
+  blank lines and avoiding regexp searches for each line.
+
 * 2026-12-10
 
 - =C-c C-s= now replaces the current chat after the selected session opens.
