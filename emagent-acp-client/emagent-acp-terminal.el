@@ -226,33 +226,36 @@ A released terminal is not live."
       (ignore-errors (signal-process (- (process-id process)) 'SIGTERM))
       (ignore-errors (kill-process process)))))
 
+(defun emagent-acp-terminal--serve (terminal method reply)
+  "Serve METHOD, other than `terminal/create', on TERMINAL through REPLY."
+  (pcase method
+    ("terminal/output"
+     (funcall reply :result
+              (append (list :output (emagent-acp-terminal-output terminal)
+                            :truncated (if (emagent-acp-terminal-truncated terminal)
+                                           t :false))
+                      (when (emagent-acp-terminal-exit terminal)
+                        (list :exitStatus (emagent-acp-terminal-exit terminal))))))
+    ("terminal/wait_for_exit"
+     (if (emagent-acp-terminal-exit terminal)
+         (funcall reply :result (emagent-acp-terminal-exit terminal))
+       (push reply (emagent-acp-terminal-waiters terminal))))
+    ("terminal/kill"
+     (emagent-acp-terminal--stop terminal)
+     (funcall reply :result nil))
+    ("terminal/release"
+     (emagent-acp-terminal--stop terminal)
+     (setf (emagent-acp-terminal-released terminal) t)
+     (funcall reply :result nil))
+    (_ (funcall reply :error (emagent-acp-rpc-method-not-found method)))))
+
 (defun emagent-acp-terminal-handle (session method params reply)
   "Serve the terminal METHOD with PARAMS for SESSION through REPLY."
   (if (equal method "terminal/create")
       (apply reply (emagent-acp-terminal-create session params))
-    (let ((terminal (emagent-acp-terminal--live session params)))
-      (if (not terminal)
-          (apply reply (emagent-acp-terminal--not-found params))
-        (pcase method
-          ("terminal/output"
-           (funcall reply :result
-                    (append (list :output (emagent-acp-terminal-output terminal)
-                                  :truncated (if (emagent-acp-terminal-truncated terminal)
-                                                 t :false))
-                            (when (emagent-acp-terminal-exit terminal)
-                              (list :exitStatus (emagent-acp-terminal-exit terminal))))))
-          ("terminal/wait_for_exit"
-           (if (emagent-acp-terminal-exit terminal)
-               (funcall reply :result (emagent-acp-terminal-exit terminal))
-             (push reply (emagent-acp-terminal-waiters terminal))))
-          ("terminal/kill"
-           (emagent-acp-terminal--stop terminal)
-           (funcall reply :result nil))
-          ("terminal/release"
-           (emagent-acp-terminal--stop terminal)
-           (setf (emagent-acp-terminal-released terminal) t)
-           (funcall reply :result nil))
-          (_ (funcall reply :error (emagent-acp-rpc-method-not-found method))))))))
+    (if-let* ((terminal (emagent-acp-terminal--live session params)))
+        (emagent-acp-terminal--serve terminal method reply)
+      (apply reply (emagent-acp-terminal--not-found params)))))
 
 (defun emagent-acp-terminal-release-session (session)
   "Stop every terminal of SESSION and forget it with its output.

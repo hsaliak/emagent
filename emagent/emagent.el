@@ -566,6 +566,30 @@ block.  The scan runs forward once and tracks the blocks it passes."
                   (setq found candidate)))))))))
     found))
 
+(defun emagent--trim-cut (view start cut)
+  "Delete the transcript of VIEW from START to CUT and note it at the top.
+Forget the regions that were deleted."
+  (cl-incf (emagent--view-trimmed view) (- cut start))
+  (save-excursion
+    (delete-region start cut)
+    (maphash (lambda (key region)
+               (when (<= (cdr region) start)
+                 (set-marker (car region) nil)
+                 (set-marker (cdr region) nil)
+                 (when (eq (car key) 'tool)
+                   (remhash (cadr key) (emagent--view-expanded view)))
+                 (remhash key (emagent--view-regions view))))
+             (emagent--view-regions view))
+    (goto-char (point-min))
+    (when (get-text-property (point-min) 'emagent-trim)
+      (delete-region (point-min) (progn (forward-line 1) (point))))
+    (goto-char (point-min))
+    (insert (propertize
+             (format "# Earlier output removed from this buffer: %d KB.  M-x emagent-export-org shows all.\n"
+                     (/ (emagent--view-trimmed view) 1024))
+             'face 'shadow 'emagent-trim t
+             'read-only t 'front-sticky '(read-only) 'rear-nonsticky '(read-only)))))
+
 (defun emagent--trim (view)
   "Drop the oldest transcript of VIEW when it is over the size limit.
 The limit is `emagent-transcript-max-size'.  A trim cuts a small slice.
@@ -584,26 +608,7 @@ Call this with `inhibit-read-only' bound."
             ;; Do not search again until the buffer grew.
             (setf (emagent--view-trim-next view) (+ output (/ max 5)))
           (setf (emagent--view-trim-next view) nil)
-          (cl-incf (emagent--view-trimmed view) (- cut start))
-          (save-excursion
-            (delete-region start cut)
-            (maphash (lambda (key region)
-                       (when (<= (cdr region) start)
-                         (set-marker (car region) nil)
-                         (set-marker (cdr region) nil)
-                         (when (eq (car key) 'tool)
-                           (remhash (cadr key) (emagent--view-expanded view)))
-                         (remhash key (emagent--view-regions view))))
-                     (emagent--view-regions view))
-            (goto-char (point-min))
-            (when (get-text-property (point-min) 'emagent-trim)
-              (delete-region (point-min) (progn (forward-line 1) (point))))
-            (goto-char (point-min))
-            (insert (propertize
-                     (format "# Earlier output removed from this buffer: %d KB.  M-x emagent-export-org shows all.\n"
-                             (/ (emagent--view-trimmed view) 1024))
-                     'face 'shadow 'emagent-trim t
-                     'read-only t 'front-sticky '(read-only) 'rear-nonsticky '(read-only)))))))))
+          (emagent--trim-cut view start cut))))))
 
 (defun emagent--keep-input-visible (view)
   "Scroll the windows of VIEW whose point is in the input to show the input.
@@ -615,6 +620,30 @@ A window with point in the transcript is not touched."
                    (not (pos-visible-in-window-p (point-max) window)))
           (with-selected-window window (recenter -1)))))))
 
+(defun emagent--shift-range (range shift position)
+  "Move the positions (BEG . END) of RANGE by SHIFT.
+Only a RANGE that starts at or after POSITION moves."
+  (when (>= (car range) position)
+    (setcar range (+ (car range) shift))
+    (setcdr range (+ (cdr range) shift))))
+
+(defun emagent--shift-undo-entry (cell shift position)
+  "Move the positions of the undo entry in the car of CELL by SHIFT.
+Only positions at or after POSITION move.  The entry kinds are
+described in `buffer-undo-list'."
+  (let ((elt (car cell)))
+    (cond ((integerp elt)
+           (when (>= elt position) (setcar cell (+ elt shift))))
+          ((atom elt) nil)
+          ((integerp (car elt))
+           (when (integerp (cdr elt)) (emagent--shift-range elt shift position)))
+          ((stringp (car elt))
+           (let ((at (cdr elt)))
+             (when (and (integerp at) (>= (abs at) position))
+               (setcdr elt (if (natnump at) (+ at shift) (- at shift))))))
+          ((null (car elt))
+           (emagent--shift-range (nthcdr 3 elt) shift position)))))
+
 (defun emagent--shift-undo (shift position)
   "Move the undo entries after POSITION by SHIFT characters.
 The renderer inserts the transcript above the input area without
@@ -622,22 +651,7 @@ undo records, so the records of the input must move with it."
   (unless (or (zerop shift) (atom buffer-undo-list))
     (let ((list buffer-undo-list))
       (while list
-        (let ((elt (car list)))
-          (cond ((integerp elt)
-                 (when (>= elt position) (setcar list (+ elt shift))))
-                ((and (consp elt) (integerp (car elt)) (integerp (cdr elt)))
-                 (when (>= (car elt) position)
-                   (setcar elt (+ (car elt) shift))
-                   (setcdr elt (+ (cdr elt) shift))))
-                ((and (consp elt) (stringp (car elt)) (integerp (cdr elt)))
-                 (when (>= (abs (cdr elt)) position)
-                   (setcdr elt (if (natnump (cdr elt)) (+ (cdr elt) shift)
-                                 (- (cdr elt) shift)))))
-                ((and (consp elt) (null (car elt)))
-                 (let ((range (nthcdr 3 elt)))
-                   (when (>= (car range) position)
-                     (setcar range (+ (car range) shift))
-                     (setcdr range (+ (cdr range) shift)))))))
+        (emagent--shift-undo-entry list shift position)
         (setq list (cdr list))))))
 
 (defun emagent--insert (text &optional role)
@@ -1537,6 +1551,27 @@ session modes."
         (nth (mod (emagent--view-frame view) (length frames)) frames)
       "")))
 
+(defun emagent--header-state (view asking)
+  "Return the state of VIEW for the header line, with ASKING permissions."
+  (let ((spinner (emagent--spinner-text view)))
+    (propertize (concat (if (string-empty-p spinner) "" (concat spinner " "))
+                        (emagent--state-text view))
+                'face (cond ((> asking 0) 'emagent-header-ask)
+                            ((emagent--busy-p view) 'emagent-header-busy)
+                            (t 'emagent-header-dim)))))
+
+(defun emagent--header-session-items (session asking)
+  "Return the header line items of SESSION, with ASKING permissions."
+  (let ((usage (emagent--usage-text session))
+        (policy (emagent-session-policy session)))
+    (list (emagent--category-value session "model")
+          (emagent--mode-name session)
+          (emagent--category-value session "thought_level")
+          (and (not (string-empty-p usage)) usage)
+          (and (> asking 0)
+               (propertize (format "%d ask" asking) 'face 'emagent-header-ask))
+          (and (not (eq policy 'ask)) (format "perm: %s" policy)))))
+
 (defun emagent--header-line ()
   "Return the header line of this chat buffer.
 Left: the agent, the directory and the title.  Right: the state,
@@ -1544,31 +1579,19 @@ the model, the mode, the usage, and what waits for the user."
   (when-let* ((view emagent--buffer-view))
     (let* ((session (emagent--view-session view))
            (dim (lambda (text) (propertize text 'face 'emagent-header-dim)))
-           (asking (and session (length (emagent-acp-session-pending-permissions session))))
-           (busy (emagent--busy-p view))
-           (state (concat (let ((spinner (emagent--spinner-text view)))
-                            (if (string-empty-p spinner) "" (concat spinner " ")))
-                          (emagent--state-text view)))
+           (asking (if session (length (emagent-acp-session-pending-permissions session)) 0))
+           (attachments (emagent--view-attachments view))
+           (title (and session (emagent-acp-session-title session)))
            (items (delq nil
-                        (list
-                         (propertize state 'face (cond ((and asking (> asking 0)) 'emagent-header-ask)
-                                                       (busy 'emagent-header-busy)
-                                                       (t 'emagent-header-dim)))
-                         (and session (emagent--category-value session "model"))
-                         (and session (emagent--mode-name session))
-                         (and session (emagent--category-value session "thought_level"))
-                         (and session (let ((u (emagent--usage-text session)))
-                                        (and (not (string-empty-p u)) u)))
-                         (and asking (> asking 0)
-                              (propertize (format "%d ask" asking) 'face 'emagent-header-ask))
-                         (and session (not (eq (emagent-session-policy session) 'ask))
-                              (format "perm: %s" (emagent-session-policy session)))
-                         (and (emagent--view-attachments view)
-                              (format "+%d attached" (length (emagent--view-attachments view))))))))
+                        (append
+                         (list (emagent--header-state view asking))
+                         (and session (emagent--header-session-items session asking))
+                         (and attachments
+                              (list (format "+%d attached" (length attachments))))))))
       (concat " " (propertize (emagent-acp-connection-name (emagent--view-connection view))
                               'face 'bold)
               (funcall dim " · ") (abbreviate-file-name (emagent--view-directory view))
-              (if-let* ((title (and session (emagent-acp-session-title session))))
+              (if title
                   (concat (funcall dim " · ")
                           (emagent--truncate-title (emagent--one-line title)))
                 "")
@@ -2423,38 +2446,50 @@ With WINDOW, replace VIEW there when the selected session is ready."
           (pop-to-buffer target))))
      ((or (emagent-acp-agent-capability connection :loadSession)
           (emagent-acp-agent-capability connection :sessionCapabilities :resume))
-      (let* ((load (emagent-acp-agent-capability connection :loadSession))
-             (new (emagent--make-view connection directory))
-             (title (emagent-acp-json-value (plist-get info :title)))
-             (attach (lambda (session)
-                       ;; The listing had a title that the agent may never
-                       ;; send again; keep it until an update replaces it.
-                       (when (and title (not (emagent-acp-session-title session)))
-                         (setf (emagent-acp-session-title session) title))
-                       (emagent--attach new session))))
-        (apply (if load #'emagent-acp-session-load #'emagent-acp-session-resume)
-               connection id directory
-               :on-success (lambda (session)
-                             (let ((target (emagent--view-buffer new)))
-                               (when (buffer-live-p target)
-                                 (unless load (funcall attach session))
-                                 (when window
-                                   (run-at-time 0 nil #'emagent--replace-session-view
-                                                view target window)))))
-               :on-error (lambda (err)
-                           (let ((reason (format "%s failed: %s"
-                                                 (if load "Load" "Resume")
-                                                 (emagent--error-text err))))
-                             (if window
-                                 (progn
-                                   (when (buffer-live-p (emagent--view-buffer new))
-                                     (kill-buffer (emagent--view-buffer new)))
-                                   (message "%s" reason))
-                               (emagent--note new reason))))
-               (when load (list :on-subscribe attach)))
-        (unless window
-          (pop-to-buffer (emagent--view-buffer new)))))
+      (emagent--open-saved-session view info directory window))
      (t (user-error "The agent can neither load nor resume sessions")))))
+
+(defun emagent--open-saved-session (view info directory window)
+  "Load or resume the session of the SessionInfo INFO in DIRECTORY for VIEW.
+Load when the agent can, else resume.  With WINDOW, replace VIEW
+there when the session is ready; else show the new chat now."
+  (let* ((connection (emagent--view-connection view))
+         (id (plist-get info :sessionId))
+         (load (emagent-acp-agent-capability connection :loadSession))
+         (new (emagent--make-view connection directory))
+         (title (emagent-acp-json-value (plist-get info :title)))
+         (attach (lambda (session)
+                   ;; The listing had a title that the agent may never
+                   ;; send again; keep it until an update replaces it.
+                   (when (and title (not (emagent-acp-session-title session)))
+                     (setf (emagent-acp-session-title session) title))
+                   (emagent--attach new session))))
+    (apply (if load #'emagent-acp-session-load #'emagent-acp-session-resume)
+           connection id directory
+           :on-success (lambda (session)
+                         (let ((target (emagent--view-buffer new)))
+                           (when (buffer-live-p target)
+                             (unless load (funcall attach session))
+                             (when window
+                               (run-at-time 0 nil #'emagent--replace-session-view
+                                            view target window)))))
+           :on-error (lambda (err)
+                       (emagent--saved-session-failed
+                        new window (format "%s failed: %s" (if load "Load" "Resume")
+                                           (emagent--error-text err))))
+           (when load (list :on-subscribe attach)))
+    (unless window
+      (pop-to-buffer (emagent--view-buffer new)))))
+
+(defun emagent--saved-session-failed (view window reason)
+  "Report REASON, why the session of VIEW failed to load or resume.
+With WINDOW, the chat was never shown: kill it and echo REASON.
+Else note REASON in the chat."
+  (if (not window)
+      (emagent--note view reason)
+    (when (buffer-live-p (emagent--view-buffer view))
+      (kill-buffer (emagent--view-buffer view)))
+    (message "%s" reason)))
 
 ;;;; Prompts
 

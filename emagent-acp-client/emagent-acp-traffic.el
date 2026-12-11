@@ -117,39 +117,47 @@ by its true name, and the login name."
   (cl-loop for (key _value) on object by #'cddr
            append (list key emagent-acp-traffic-redacted)))
 
+(defun emagent-acp-traffic--redact-auth-methods (methods)
+  "Return the vector METHODS of auth methods with only id, name and type kept.
+Anything that is not a vector is redacted whole."
+  (if (not (vectorp methods))
+      emagent-acp-traffic-redacted
+    (vconcat (mapcar (lambda (method)
+                       (if (consp method)
+                           (cl-loop for k in '(:id :name :type)
+                                    when (plist-member method k)
+                                    append (list k (plist-get method k)))
+                         method))
+                     methods))))
+
+(defun emagent-acp-traffic--redact-value (key item)
+  "Return ITEM, the value of KEY in a JSON object, redacted for the log."
+  (cond
+   ((eq key :authMethods) (emagent-acp-traffic--redact-auth-methods item))
+   ((memq key emagent-acp-traffic-private-keys) emagent-acp-traffic-redacted)
+   ((memq key emagent-acp-traffic-secret-keys)
+    (if (or (stringp item) (numberp item))
+        emagent-acp-traffic-redacted
+      (emagent-acp-traffic-redact item)))
+   ((not (memq key '(:env :headers))) (emagent-acp-traffic-redact item))
+   ((vectorp item) (emagent-acp-traffic--redact-pairs item))
+   ((consp item) (emagent-acp-traffic--redact-map item))
+   (t item)))
+
+(defun emagent-acp-traffic--redact-paths (text)
+  "Return TEXT with the paths of `emagent-acp-traffic--paths' replaced."
+  (dolist (pair emagent-acp-traffic--paths text)
+    (when (string-search (car pair) text)
+      (setq text (string-replace (car pair) (cdr pair) text)))))
+
 (defun emagent-acp-traffic-redact (value)
   "Return a copy of the parsed JSON VALUE that is safe to log."
   (cond
-   ((stringp value)
-    (dolist (pair emagent-acp-traffic--paths value)
-      (when (string-search (car pair) value)
-        (setq value (string-replace (car pair) (cdr pair) value)))))
+   ((stringp value) (emagent-acp-traffic--redact-paths value))
    ((vectorp value) (vconcat (mapcar #'emagent-acp-traffic-redact value)))
    ((and (consp value) (keywordp (car value)))
     (cl-loop for (key item) on value by #'cddr
-             append
-             (list key
-                   (pcase key
-                     (:authMethods
-                      (if (vectorp item)
-                          (vconcat (mapcar (lambda (method)
-                                             (if (consp method)
-                                                 (cl-loop for k in '(:id :name :type)
-                                                          when (plist-member method k)
-                                                          append (list k (plist-get method k)))
-                                               method))
-                                           item))
-                        emagent-acp-traffic-redacted))
-                     ((pred (lambda (k) (memq k emagent-acp-traffic-private-keys)))
-                      emagent-acp-traffic-redacted)
-                     ((pred (lambda (k) (memq k emagent-acp-traffic-secret-keys)))
-                      (if (or (stringp item) (numberp item)) emagent-acp-traffic-redacted
-                        (emagent-acp-traffic-redact item)))
-                     ((or :env :headers)
-                      (cond ((vectorp item) (emagent-acp-traffic--redact-pairs item))
-                            ((consp item) (emagent-acp-traffic--redact-map item))
-                            (t item)))
-                     (_ (emagent-acp-traffic-redact item))))))
+             append (list key (emagent-acp-traffic--redact-value key item))))
    (t value)))
 
 ;;;; Writing

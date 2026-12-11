@@ -157,77 +157,89 @@ NOW is the title of one tool call in progress, or nil."
         'emagent-permission (cons session params))))
    (reverse (emagent-acp-session-pending-permissions session)) ""))
 
+(defun emagent-sessions--heading (session key)
+  "Return the heading line of SESSION, with the item KEY."
+  (let ((usage (emagent--usage-text session))
+        (asking (length (emagent-acp-session-pending-permissions session))))
+    (emagent-sessions--line
+     key (format "** %s %s · %s   %s%s%s"
+                 (emagent-sessions--icon session)
+                 (emagent--one-line
+                  (emagent-acp-connection-name (emagent-acp-session-connection session)))
+                 (emagent--one-line (or (emagent-acp-session-title session) "untitled"))
+                 (pcase (emagent-acp-session-state session)
+                   ('prompting "run") ('cancelling "cancel") (state (symbol-name state)))
+                 (if (> asking 0) (format " · %d ask" asking) "")
+                 (if (string-empty-p usage) "" (concat " · " usage)))
+     'emagent-session session)))
+
+(defun emagent-sessions--details (session key)
+  "Return the details line of SESSION, with the item KEY, or \"\".
+It shows the model, the mode, the chat buffer, and the directory when
+it is not the project root."
+  (let* ((model (emagent--category-value session "model"))
+         (mode (emagent--mode-name session))
+         (views (emagent--session-views session))
+         (cwd (or (emagent-acp-session-cwd session) ""))
+         (detail (delq nil
+                       (list (and model (concat "model " (emagent--one-line model)))
+                             (and mode (concat "mode " (emagent--one-line mode)))
+                             (and views (emagent--one-line
+                                         (buffer-name (emagent--view-buffer (car views)))))
+                             (and (not (equal (file-name-as-directory cwd)
+                                              (emagent-sessions--project session)))
+                                  (emagent--one-line (abbreviate-file-name cwd)))))))
+    (if detail
+        (emagent-sessions--line key (concat "   - " (string-join detail " · "))
+                                'emagent-session session)
+      "")))
+
+(defun emagent-sessions--tools (session key)
+  "Return the tool call line of SESSION, with the item KEY, or \"\"."
+  (pcase-let ((`(,done ,running ,failed . ,now) (emagent-sessions--tool-summary session)))
+    (if (= (+ done running failed) 0)
+        ""
+      (emagent-sessions--line
+       key (format "   - Tools: %d done%s%s%s"
+                   done
+                   (if (> running 0) (format ", %d running" running) "")
+                   (if (> failed 0) (format ", %d failed" failed) "")
+                   (if (and (> running 0) now)
+                       (concat " · Now: " (emagent--one-line now))
+                     ""))
+       'emagent-session session))))
+
+(defun emagent-sessions--files (session)
+  "Return the changed files heading and lines of SESSION, or \"\"."
+  (let ((files (emagent-sessions--changed-files session))
+        (root (file-name-as-directory (or (emagent-acp-session-cwd session) ""))))
+    (if (null files)
+        ""
+      (concat
+       (emagent-sessions--line (list 'files session)
+                               (format "*** Changed files (%d)" (length files))
+                               'emagent-session session)
+       (mapconcat
+        (lambda (path)
+          (emagent-sessions--line
+           (list 'file session path)
+           (concat "    - " (emagent--one-line
+                                (if (string-prefix-p root path)
+                                    (file-relative-name path root)
+                                  (abbreviate-file-name path))))
+           'emagent-session session
+           'emagent-file (cons session path)
+           'mouse-face 'highlight))
+        files "")))))
+
 (defun emagent-sessions--session-text (session)
   "Return the text of the item of SESSION: heading, details, changed files."
-  (let* ((key (list 'session session))
-         (title (emagent--one-line (or (emagent-acp-session-title session) "untitled")))
-         (usage (emagent--usage-text session))
-         (asking (length (emagent-acp-session-pending-permissions session)))
-         (model (when-let* ((m (emagent--category-value session "model")))
-                  (emagent--one-line m)))
-         (mode (when-let* ((m (emagent--mode-name session)))
-                 (emagent--one-line m)))
-         (tools (emagent-sessions--tool-summary session))
-         (files (emagent-sessions--changed-files session))
-         (views (emagent--session-views session))
-         (project (emagent-sessions--project session))
-         (cwd (or (emagent-acp-session-cwd session) "")))
-    (concat
-     (emagent-sessions--line
-      key (format "** %s %s · %s   %s%s%s"
-                  (emagent-sessions--icon session)
-                  (emagent--one-line
-                   (emagent-acp-connection-name (emagent-acp-session-connection session)))
-                  title
-                  (pcase (emagent-acp-session-state session)
-                    ('prompting "run") ('cancelling "cancel") (state (symbol-name state)))
-                  (if (> asking 0) (format " · %d ask" asking) "")
-                  (if (string-empty-p usage) "" (concat " · " usage)))
-      'emagent-session session)
-     (let ((detail (delq nil
-                         (list (and model (concat "model " model))
-                               (and mode (concat "mode " mode))
-                               (and views (emagent--one-line
-                                           (buffer-name (emagent--view-buffer (car views)))))
-                               (and (not (equal (file-name-as-directory cwd) project))
-                                    (emagent--one-line (abbreviate-file-name cwd)))))))
-       (if detail
-           (emagent-sessions--line key (concat "   - " (string-join detail " · "))
-                                   'emagent-session session)
-         ""))
-     (emagent-sessions--permission-lines session)
-     (if (> (+ (car tools) (cadr tools) (nth 2 tools)) 0)
-         (emagent-sessions--line
-          key (format "   - Tools: %d done%s%s%s"
-                      (car tools)
-                      (if (> (cadr tools) 0) (format ", %d running" (cadr tools)) "")
-                      (if (> (nth 2 tools) 0) (format ", %d failed" (nth 2 tools)) "")
-                      (if-let* (((> (cadr tools) 0))
-                                (now (nthcdr 3 tools)))
-                          (concat " · Now: " (emagent--one-line now))
-                        ""))
-          'emagent-session session)
-       "")
-     (if files
-         (concat
-          (emagent-sessions--line (list 'files session)
-                                  (format "*** Changed files (%d)" (length files))
-                                  'emagent-session session)
-          (mapconcat
-           (lambda (path)
-             (emagent-sessions--line
-              (list 'file session path)
-              (concat "    - " (emagent--one-line
-                                   (let ((root (file-name-as-directory
-                                                (or (emagent-acp-session-cwd session) ""))))
-                                     (if (string-prefix-p root path)
-                                         (file-relative-name path root)
-                                       (abbreviate-file-name path)))))
-              'emagent-session session
-              'emagent-file (cons session path)
-              'mouse-face 'highlight))
-           files ""))
-       ""))))
+  (let ((key (list 'session session)))
+    (concat (emagent-sessions--heading session key)
+            (emagent-sessions--details session key)
+            (emagent-sessions--permission-lines session)
+            (emagent-sessions--tools session key)
+            (emagent-sessions--files session))))
 
 (defun emagent-sessions--text (sessions)
   "Return the text of the overview of SESSIONS.

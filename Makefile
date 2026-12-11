@@ -7,16 +7,17 @@ RECORD ?=
 # Two packages, one directory each (README, "Install").
 LISP := $(wildcard emagent-acp-client/*.el emagent/*.el)
 TESTS := $(wildcard test/*-test.el)
+TOOLS := tools/emagent-complexity.el
 BATCH := $(EMACS) -Q --batch -L emagent-acp-client -L emagent -L test \
 	--eval '(setq load-prefer-newer t)'
 
-.PHONY: all compile lint lint-deps test bench live manual clean
+.PHONY: all compile lint lint-deps complexity test bench live manual clean
 
-all: compile lint test
+all: compile lint complexity test
 
 compile:
 	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' \
-	  -f batch-byte-compile $(LISP)
+	  -f batch-byte-compile $(LISP) $(TOOLS)
 
 # Installs package-lint from MELPA into .lint/ for `make lint'.
 lint-deps:
@@ -27,7 +28,11 @@ lint-deps:
 
 lint:
 	$(BATCH) --eval '(setq checkdoc-arguments-in-order-flag nil)' \
-	  -l test/emagent-lint.el -f emagent-lint-batch $(LISP)
+	  -l test/emagent-lint.el -f emagent-lint-batch $(LISP) $(TOOLS)
+
+# Fails when a definition passes the limits in tools/emagent-complexity.el.
+complexity:
+	$(BATCH) -l $(TOOLS) -f emagent-complexity-batch $(LISP)
 
 test: compile
 	EMAGENT_PYTHON=$(PYTHON) $(BATCH) -l ert \

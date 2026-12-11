@@ -56,32 +56,39 @@
       (concat "," line)
     line))
 
+(defun emagent-org--code (code)
+  "Return the Org markup of the Markdown code span CODE."
+  (if (string-search "~" code)
+      (concat "=" code "=")
+    (concat "~" code "~")))
+
+(defun emagent-org--inline-pieces (line open)
+  "Return the converted pieces of LINE, newest first, or nil.
+OPEN is the first backquote in LINE.  Nonempty code spans are
+converted with `emagent-org--code', the text between them with
+`emagent-org--inline-text'.  Return nil when LINE has no code span."
+  (let ((pieces nil) (start 0) close)
+    (while (and open (setq close (string-search "`" line (1+ open))))
+      (if (= close (1+ open))
+          (setq open close)
+        (when (< start open)
+          (push (emagent-org--inline-text (substring line start open)) pieces))
+        (push (emagent-org--code (substring line (1+ open) close)) pieces)
+        (setq start (1+ close)
+              open (string-search "`" line start))))
+    (when (and pieces (< start (length line)))
+      (push (emagent-org--inline-text (substring line start)) pieces))
+    pieces))
+
 (defun emagent-org--inline (line)
   "Convert the Markdown inline markup of LINE to Org.
 Code spans are converted first and protected, so their contents
 are not touched by the other rules."
-  (let ((open (string-search "`" line)))
-    (if (null open)
-        (emagent-org--inline-text line)
-      (let ((pieces nil) (start 0) close)
-        ;; Split on nonempty code spans: `x` -> ~x~.
-        (while (and open (setq close (string-search "`" line (1+ open))))
-          (if (= close (1+ open))
-              (setq open close)
-            (when (< start open)
-              (push (emagent-org--inline-text (substring line start open)) pieces))
-            (let ((code (substring line (1+ open) close)))
-              (push (if (string-search "~" code)
-                        (concat "=" code "=")
-                      (concat "~" code "~"))
-                    pieces))
-            (setq start (1+ close)
-                  open (string-search "`" line start))))
-        (if (null pieces)
-            (emagent-org--inline-text line)
-          (when (< start (length line))
-            (push (emagent-org--inline-text (substring line start)) pieces))
-          (apply #'concat (nreverse pieces)))))))
+  (let* ((open (string-search "`" line))
+         (pieces (and open (emagent-org--inline-pieces line open))))
+    (if pieces
+        (apply #'concat (nreverse pieces))
+      (emagent-org--inline-text line))))
 
 (defun emagent-org--link (match)
   "Convert the matched Markdown link MATCH to Org."

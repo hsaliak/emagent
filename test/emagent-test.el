@@ -509,6 +509,35 @@
             (when (buffer-live-p target)
               (kill-buffer target))))))))
 
+(ert-deftest emagent-switch-session-load-failure-keeps-the-source ()
+  "A failed load in the replace shortcut keeps the source chat.
+The new chat was never shown, so it is killed and the reason is echoed."
+  (let ((emagent-switch-replace-buffer t))
+    (emagent-test-with-chat chat
+      (let* ((source (emagent--view-buffer (emagent-test-chat-view chat)))
+             (chats (lambda () (seq-filter (lambda (b) (eq (buffer-local-value 'major-mode b)
+                                                           'emagent-mode))
+                                           (buffer-list))))
+             (before (funcall chats))
+             (messages nil))
+        (save-window-excursion
+          (switch-to-buffer source)
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (_prompt table &rest _) (car (all-completions "" table))))
+                    ((symbol-function 'message)
+                     (lambda (format &rest args) (push (apply #'format format args) messages))))
+            (emagent-test--with-timer-queue
+              (call-interactively #'emagent-switch-session)
+              (emagent-test--feed-list chat (list '(:sessionId "saved")))
+              (let ((load (emagent-test-wire-last (emagent-test-chat-wire chat))))
+                (should (equal (plist-get load :method) "session/load"))
+                (emagent-test-feed (emagent-acp-connection-rpc (emagent-test-chat-connection chat))
+                                   (list :jsonrpc "2.0" :id (plist-get load :id)
+                                         :error '(:code -32603 :message "gone")))))))
+        (should (buffer-live-p source))
+        (should (seq-set-equal-p (funcall chats) before))
+        (should (seq-some (lambda (m) (string-prefix-p "Load failed: gone" m)) messages))))))
+
 (ert-deftest emagent-switch-session-preserves-draft-on-resume ()
   "Resuming a session with a plain switch preserves the source draft."
   (let ((emagent-test--caps '(:sessionCapabilities (:list t :resume t))))
@@ -645,6 +674,20 @@
       (goto-char (point-max))
       (insert "next")
       (should (string-suffix-p "next" (emagent-test--text))))))
+
+(ert-deftest emagent-shift-undo-moves-every-entry-kind ()
+  "Each kind of `buffer-undo-list' entry at or after POSITION moves."
+  (with-temp-buffer
+    (let* ((marker (copy-marker 1))
+           (buffer-undo-list
+            (list nil 12 3 (cons 12 15) (cons 3 5) (cons "abc" 12) (cons "abc" -12)
+                  (cons "abc" 3) (cl-list* nil 'face nil 12 15) (cl-list* nil 'face nil 3 5)
+                  (cons t 0) (cons marker 2) (list 'apply 'ignore))))
+      (emagent--shift-undo 5 10)
+      (should (equal buffer-undo-list
+                     (list nil 17 3 (cons 17 20) (cons 3 5) (cons "abc" 17) (cons "abc" -17)
+                           (cons "abc" 3) (cl-list* nil 'face nil 17 20) (cl-list* nil 'face nil 3 5)
+                           (cons t 0) (cons marker 2) (list 'apply 'ignore)))))))
 
 (ert-deftest emagent-input-survives-streaming-and-undo ()
   "Text that arrives while the user types goes above the input; undo works."
