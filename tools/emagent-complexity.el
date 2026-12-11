@@ -17,8 +17,9 @@
 ;;
 ;; Cyclomatic complexity (McCabe) is 1 plus one per decision point:
 ;; each `if', `when', `unless' and their `-let' forms, each loop, each
-;; `cond' or `pcase' clause other than a catch-all, each `condition-case'
-;; handler, and each extra operand of `and' and `or'.
+;; `cond' or `pcase' clause other than a catch-all, each handler in
+;; `condition-case' or `condition-case-unless-debug', and each extra
+;; operand of `and' and `or'.
 ;;
 ;; Cognitive complexity follows G. Ann Campbell's 2017 definition,
 ;; translated to Lisp:
@@ -149,7 +150,7 @@ of one operator costs 1 in all."
         (cl-incf emagent-complexity--cognitive (+ 1 nesting))
         (emagent-complexity--walk (nth 1 form) nesting)
         (emagent-complexity--walk-clauses (nthcdr 2 form) (1+ nesting) t))
-       ((eq head 'condition-case)
+       ((memq head '(condition-case condition-case-unless-debug))
         (emagent-complexity--walk (nth 2 form) nesting)
         (dolist (handler (nthcdr 3 form))
           (emagent-complexity--branch nesting)
