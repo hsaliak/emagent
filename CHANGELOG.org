@@ -10,6 +10,15 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   so earlier fixtures do not distort later collections.
 - Use literal line splitting when rendering streamed Markdown, preserving
   blank lines and avoiding regexp searches for each line.
+- A failed start now says what the agent said.  The client calls
+  =on-error= before it closes a connection that failed =initialize=, so the
+  chat shows the agent's error, such as a missing credential, instead of
+  =Agent exited: shutdown=.  A connection that already reported a failure
+  no longer adds an exit note after it.
+- ~:environment~ in ~emagent-agents~ may be a function of no arguments.
+  Emacs calls it when the agent starts, so credentials can be read on
+  demand, for example with ~auth-source~, instead of being stored in the
+  agent list.
 
 * 2026-12-10
 

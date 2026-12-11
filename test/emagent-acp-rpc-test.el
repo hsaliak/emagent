@@ -273,6 +273,24 @@
                        -32603))
       (emagent-acp-rpc-shutdown rpc))))
 
+(ert-deftest emagent-acp-rpc-environment-function ()
+  "ENVIRONMENT may be a function; it runs when the agent starts."
+  (let* ((called nil) (lines nil)
+         (rpc (emagent-acp-rpc-start
+               :command (list "sh" "-c"
+                              "printf 'EMAGENT_ENV_TEST=%s\\n' \"$EMAGENT_ENV_TEST\" >&2")
+               :directory temporary-file-directory
+               :environment (lambda ()
+                              (setq called t)
+                              '("EMAGENT_ENV_TEST=inline"))
+               :stderr-function (lambda (line) (push line lines)))))
+    (unwind-protect
+        (progn
+          (should (emagent-test-wait
+                   (lambda () (member "EMAGENT_ENV_TEST=inline" lines))))
+          (should called))
+      (emagent-acp-rpc-shutdown rpc))))
+
 (provide 'emagent-acp-rpc-test)
 
 ;;; emagent-acp-rpc-test.el ends here
