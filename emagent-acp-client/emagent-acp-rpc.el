@@ -384,7 +384,10 @@ are as in the slots of `emagent-acp-rpc'."
 NAME is the display name (default: the program name).
 DIRECTORY is the working directory (default `default-directory').
 ENVIRONMENT is a list of \"VAR=VALUE\" strings added to the
-environment.  STDERR-FUNCTION is called with each complete line
+environment, or a function of no arguments that returns that list;
+it is called once, when the agent starts, so a caller can look the
+values up then instead of storing secrets in the agent registry.
+STDERR-FUNCTION is called with each complete line
 of standard error.  The other keys are as in `emagent-acp-rpc-make'.
 Return the `emagent-acp-rpc' object."
   (let* ((rpc (emagent-acp-rpc-make
@@ -396,6 +399,7 @@ Return the `emagent-acp-rpc' object."
          (default-directory (file-name-as-directory
                              (expand-file-name
                               (or directory default-directory))))
+         (environment (if (functionp environment) (funcall environment) environment))
          (process-environment (append environment process-environment))
          (stderr-partial "")
          (stderr (make-pipe-process

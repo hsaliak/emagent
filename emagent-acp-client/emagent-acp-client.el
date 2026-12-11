@@ -214,11 +214,13 @@ Return the connection at once; it is `starting' until ON-READY."
      :on-error (lambda (err) (emagent-acp--fail connection on-error err)))))
 
 (defun emagent-acp--fail (connection on-error err)
-  "Mark CONNECTION failed with ERR, close it, and call ON-ERROR."
+  "Mark CONNECTION failed with ERR and call ON-ERROR, then close it.
+ON-ERROR goes first: closing runs the exit handler, and the caller
+must hear what the agent said, not the \"shutdown\" that follows."
   (setf (emagent-acp-connection-state connection) 'failed
         (emagent-acp-connection-error connection) err)
-  (emagent-acp-rpc-shutdown (emagent-acp-connection-rpc connection))
-  (when on-error (funcall on-error connection err)))
+  (when on-error (funcall on-error connection err))
+  (emagent-acp-rpc-shutdown (emagent-acp-connection-rpc connection)))
 
 (defun emagent-acp--mark-closed (connection)
   "Mark CONNECTION closed, unless it already failed."

@@ -126,6 +126,23 @@ To add an agent:
                :environment ("MY_AGENT_MODE=strict")))
 #+end_src
 
+The ~:environment~ value may also be a function of no arguments.  Emacs
+calls it each time the agent starts, so a value that it should look up
+on demand stays out of the agent list.  An ACP agent read by a daemon
+or a GUI Emacs, which does not inherit the variables of your shell,
+gets its credentials this way:
+
+#+begin_src emacs-lisp
+(defun my-agent-environment ()
+  "Return the environment of my ACP agent."
+  (when-let* ((key (auth-source-pick-first-password :host "api.example.com")))
+    (list (concat "MY_AGENT_KEY=" key))))
+
+(add-to-list 'emagent-agents
+             '("My agent" :command ("my-agent" "--acp")
+               :environment my-agent-environment))
+#+end_src
+
 Set ~emagent-default-agent~ to a name to skip the question for the
 agent.
 

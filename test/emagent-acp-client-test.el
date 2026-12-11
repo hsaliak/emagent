@@ -97,6 +97,26 @@ and REQUEST-HANDLERS go to `emagent-acp-connect'."
     (should (string-match-p "version" (plist-get failure :message)))
     (should-not (emagent-acp-rpc-live-p rpc))))
 
+(ert-deftest emagent-acp-client-error-comes-before-the-exit ()
+  "A failed initialize reports the agent's error, not its shutdown.
+Closing a failed connection runs the exit handler; when that ran
+first, the caller heard \"Agent exited: shutdown\" and lost the
+error that the agent had sent."
+  (let* ((events nil)
+         (pair (emagent-test-rpc)) (rpc (car pair))
+         (connection (emagent-acp-connect
+                      :rpc rpc
+                      :on-error (lambda (_c err)
+                                  (push (list 'error (plist-get err :message)) events)))))
+    (setf (plist-get (emagent-acp-connection-handlers connection) :on-exit)
+          (lambda (_c event) (push (list 'exit event) events)))
+    (emagent-test-feed rpc '(:jsonrpc "2.0" :id 0
+                                      :error (:code -32600 :message "no login")))
+    (should (equal (nreverse events)
+                   '((error "no login") (exit "shutdown"))))
+    (should (eq (emagent-acp-connection-state connection) 'failed))
+    (should-not (emagent-acp-rpc-live-p rpc))))
+
 (ert-deftest emagent-acp-client-capability-lookup ()
   "Empty objects are present, null and false and absent are not."
   (let ((connection (car (emagent-client-test-connect
