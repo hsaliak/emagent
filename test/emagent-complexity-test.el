@@ -54,6 +54,15 @@ A catch-all clause is not a decision."
                   '(condition-case nil (a) (error 1) (quit 2)))
                  '(3 . 2))))
 
+(ert-deftest emagent-complexity-counts-handlers-unless-debug ()
+  "Count each handler and nest its body below the handler."
+  (should (equal (emagent-complexity-test--measure
+                  '(condition-case-unless-debug nil
+                       (when ready (work))
+                     (error (when retry (recover)))
+                     (quit (stop))))
+                 '(5 . 5))))
+
 (ert-deftest emagent-complexity-file-finds-nested-definitions ()
   "The file reader reports the line and name of each definition."
   (let ((file (make-temp-file "emagent-complexity" nil ".el"
