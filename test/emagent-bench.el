@@ -5,10 +5,10 @@
 ;;; Commentary:
 
 ;; Run with `make bench'.  Each benchmark reports the wall time, the
-;; GC count and GC time, and the longest call in each measured phase.
-;; A +GC suffix means that GC ran during that call.  The pause limit
-;; applies to dispatch, render and terminal append.  Filter peaks are
-;; diagnostic.  These batch replays do not measure interactive redisplay.
+;; GC count and GC time, allocations, and the longest call in each phase.
+;; Pause limits include GC and apply to every phase, including the filter.
+;; Work time excludes GC; it is diagnostic and never used to pass a run.
+;; These batch replays do not measure interactive redisplay.
 
 ;;; Code:
 
@@ -23,46 +23,77 @@
   "Pass or fail for each benchmark.")
 
 (defvar emagent-bench--peaks nil
-  "Per-phase records (PHASE SECONDS HAD-GC) for the current workload.")
+  "Alist of phase names and timing records for the current workload.")
+
+(cl-defstruct (emagent-bench--phase (:constructor emagent-bench--phase-create))
+  "Timing and collection statistics for one benchmark phase."
+  (wall 0.0) (peak-gc 0.0) (work 0.0) (gc 0.0) (gcs 0))
+
+(defun emagent-bench--record (phase elapsed gc-seconds collections)
+  "Record PHASE's ELAPSED time, GC-SECONDS and COLLECTIONS."
+  (let ((record (cdr (assq phase emagent-bench--peaks))))
+    (when (> elapsed (emagent-bench--phase-wall record))
+      (setf (emagent-bench--phase-wall record) elapsed
+            (emagent-bench--phase-peak-gc record) gc-seconds))
+    (setf (emagent-bench--phase-work record)
+          (max (emagent-bench--phase-work record) (- elapsed gc-seconds)))
+    (cl-incf (emagent-bench--phase-gc record) gc-seconds)
+    (cl-incf (emagent-bench--phase-gcs record) collections)))
 
 (defmacro emagent-bench--time (phase &rest body)
   "Time one invocation of BODY in PHASE."
   (declare (indent 1))
-  `(let ((record (assq ,phase emagent-bench--peaks))
-         (before gcs-done)
-         (start (float-time)))
-     ,@body
-     (let ((elapsed (- (float-time) start)))
-       (when (> elapsed (cadr record))
-         (setcar (cdr record) elapsed)
-         (setcar (cddr record) (> gcs-done before))))))
+  (let ((before (make-symbol "before"))
+        (gc-before (make-symbol "gc-before"))
+        (start (make-symbol "start")))
+    `(let ((,before gcs-done)
+           (,gc-before gc-elapsed)
+           (,start (float-time)))
+       ,@body
+       (emagent-bench--record ,phase (- (float-time) ,start)
+                             (- gc-elapsed ,gc-before) (- gcs-done ,before)))))
 
 (defmacro emagent-bench--measure (&rest body)
-  "Run BODY after a GC and return its benchmark result and phase peaks."
+  "Run BODY after a GC and return timings, phase peaks and allocation counts."
   (declare (indent 0))
-  `(let ((emagent-bench--peaks (copy-tree '((filter 0.0 nil) (dispatch 0.0 nil)
-                                             (render 0.0 nil) (append 0.0 nil)))))
-     (garbage-collect)
-     (list (benchmark-run 1 ,@body) emagent-bench--peaks)))
+  (let ((before (make-symbol "before"))
+        (result (make-symbol "result")))
+    `(let ((emagent-bench--peaks
+            (mapcar (lambda (phase) (cons phase (emagent-bench--phase-create)))
+                    '(filter dispatch render append))))
+       (garbage-collect)
+       (let* ((,before (memory-use-counts))
+              (,result (benchmark-run 1 ,@body)))
+         (list ,result emagent-bench--peaks
+               (cl-mapcar #'- (memory-use-counts) ,before))))))
 
 (defun emagent-bench--report (name result target &optional pause-target)
   "Print NAME and RESULT with total TARGET and optional PAUSE-TARGET in seconds."
-  (pcase-let* ((`((,seconds ,gcs ,gc-time) ,peaks) result)
+  (pcase-let* ((`((,seconds ,gcs ,gc-time) ,peaks ,allocations) result)
                (ok (and (<= seconds target)
                         (cl-every (lambda (peak)
-                                    (or (null pause-target) (eq (car peak) 'filter)
-                                        (<= (cadr peak) pause-target)))
+                                    (or (null pause-target)
+                                        (<= (emagent-bench--phase-wall (cdr peak))
+                                            pause-target)))
                                   peaks))))
     (push ok emagent-bench--results)
     (message "%s   %.1f / %.0f ms   GC %d (%.1f ms)   %s"
              name (* 1000 seconds) (* 1000 target) gcs (* 1000 gc-time)
              (if ok "ok" "MISSED"))
-    (message "    maxima in ms   %s%s"
-             (mapconcat (lambda (peak)
-                          (format "%s %.2f%s" (car peak) (* 1000 (cadr peak))
-                                  (if (nth 2 peak) "+GC" "")))
-                        (seq-filter (lambda (peak) (> (cadr peak) 0)) peaks) "   ")
-             (if pause-target (format "   pause limit %.0f ms" (* 1000 pause-target)) ""))))
+    (dolist (peak peaks)
+      (let ((record (cdr peak)))
+        (when (> (emagent-bench--phase-wall record) 0)
+          (message (concat "    %s: peak %.2f ms (GC %.2f); max work %.2f ms; "
+                           "GC total %.2f ms / %d%s")
+                   (car peak) (* 1000 (emagent-bench--phase-wall record))
+                   (* 1000 (emagent-bench--phase-peak-gc record))
+                   (* 1000 (emagent-bench--phase-work record))
+                   (* 1000 (emagent-bench--phase-gc record))
+                   (emagent-bench--phase-gcs record)
+                   (if pause-target (format "; limit %.0f ms" (* 1000 pause-target)) "")))))
+    (message "    allocated: %d conses, %d strings, %d string chars, %d vector cells"
+             (nth 0 allocations) (nth 6 allocations)
+             (nth 4 allocations) (nth 2 allocations))))
 
 (defun emagent-bench--timed-drains (rpc)
   "Time each budgeted dispatch of RPC separately."
@@ -93,6 +124,23 @@
       (setq i (+ i size)))
     (nreverse chunks)))
 
+(defun emagent-bench--isolated (function)
+  "Run workload FUNCTION and cancel its outstanding timers afterward.
+Batch replays dispatch and render explicitly, without running the event
+loop.  Unrun session-created callbacks must not retain previous fixtures.
+Preserve all timers and buffers that existed before the workload."
+  (let ((timers (append timer-list timer-idle-list nil))
+        (buffers (buffer-list)))
+    (unwind-protect
+        (funcall function)
+      (dolist (buffer (buffer-list))
+        (when (and (not (memq buffer buffers))
+                   (buffer-local-value 'emagent--buffer-view buffer))
+          (with-current-buffer buffer
+            (let ((kill-buffer-query-functions nil)) (kill-buffer buffer)))))
+      (dolist (timer (append timer-list timer-idle-list nil))
+        (unless (memq timer timers) (cancel-timer timer))))))
+
 (defun emagent-bench-filter-10k ()
   "Parse and queue 10k small messages, as the process filter does."
   (let* ((rpc (emagent-acp-rpc-make :send-function #'ignore))
@@ -102,6 +150,7 @@
                                           "sess_1" (format "chunk %d " i)))))
          ;; Real reads are at most `read-process-output-max' bytes.
          (reads (emagent-bench--chunked stream read-process-output-max)))
+    (setq stream nil)
     (emagent-bench--report
      "filter: parse+queue 10k messages"
      (emagent-bench--measure
@@ -127,17 +176,21 @@
   "Feed 1 MB of agent text in 4-character chunks, reading 4 KB at a time."
   (let* ((rpc (emagent-acp-rpc-make :send-function #'ignore
                                     :notification-handler #'ignore))
-         (text (make-string (* 1024 1024) ?a))
-         (stream (mapconcat (lambda (c) (emagent-bench--update-line "s" c))
-                            (emagent-bench--chunked text 4) ""))
+         ;; 4096 identical messages make a whole number of 4096-byte reads.
+         ;; Replay that cycle 64 times: exactly 262144 messages, without
+         ;; retaining a 40+ MB JSON fixture throughout garbage collection.
+         (line (emagent-bench--update-line "s" "aaaa"))
+         (stream (apply #'concat (make-list 4096 line)))
          (reads (emagent-bench--chunked stream 4096)))
+    (setq stream nil)
     (emagent-bench--report
-     (format "stream: 1 MB as 4-char chunks (%d msgs)" (/ (length text) 4))
+     "stream: 1 MB as 4-char chunks (262144 msgs)"
      (emagent-bench--measure
-       (dolist (read reads)
-         (emagent-bench--receive rpc read)
-         (when (emagent-acp-rpc-timer rpc)
-           (emagent-bench--timed-drains rpc))))
+       (dotimes (_ 64)
+         (dolist (read reads)
+           (emagent-bench--receive rpc read)
+           (when (emagent-acp-rpc-timer rpc)
+             (emagent-bench--timed-drains rpc)))))
      2.0 0.015)))
 
 (defun emagent-bench-tool-calls-500 ()
@@ -189,6 +242,7 @@ Send a tool call and three updates per tool."
         (push (emagent-bench--update-line id (format "w%d " i)) lines)))
     (setq lines (nreverse lines))
     (let ((reads (emagent-bench--chunked (apply #'concat lines) 4096)))
+      (setq lines nil)
       (emagent-bench--report
        "client: 8 sessions x 5000 chunks"
        (emagent-bench--measure
@@ -313,6 +367,7 @@ Send a tool call and two updates per tool."
                         "\n")
                 lines))))
     (let ((reads (emagent-bench--chunked (apply #'concat (nreverse lines)) 4096)))
+      (setq lines nil)
       (emagent-bench--report
        "ui: 500 tool calls, 3 notifications each"
        (emagent-bench--measure
@@ -336,6 +391,7 @@ Render after every CADENCE transport reads, defaulting to one."
         (push (emagent-bench--update-line id (format "%s/%03d %s" id seq line))
               lines)))
     (let ((reads (emagent-bench--chunked (apply #'concat (nreverse lines)) 4096)))
+      (setq lines nil)
       (emagent-bench--report
        (format "ui: 8 chats, %d × 4 KB per render cycle" reads-per-render)
        (emagent-bench--measure
@@ -396,21 +452,23 @@ Render after every CADENCE transport reads, defaulting to one."
   "Run all benchmarks, print the results, and exit."
   (message "emagent benchmarks (Emacs %s, batch GC threshold %d bytes, percentage %s)"
            emacs-version gc-cons-threshold gc-cons-percentage)
-  (message "Total / target.  Filter peaks are diagnostic.  +GC marks a collection during the peak call.")
+  (setq emagent-bench--results nil)
+  (message "Total / target.  All pause limits include GC.  Max work excludes GC (diagnostic only).")
   ;; The other benchmarks measure rendering, not trimming.
   (setq emagent-transcript-max-size nil)
-  (emagent-bench-filter-10k)
-  (emagent-bench-dispatch-10k)
-  (emagent-bench-stream-1mb)
-  (emagent-bench-tool-calls-500)
-  (emagent-bench-sessions-8)
-  (emagent-bench-terminal-10mb)
-  (emagent-bench-ui-stream-1mb)
-  (emagent-bench-ui-tool-calls-500)
-  (emagent-bench-ui-sessions-8)
-  (emagent-bench-ui-sessions-8 4)
-  (emagent-bench-ui-visible-window)
-  (emagent-bench-ui-long-run)
+  (dolist (workload '(emagent-bench-filter-10k
+                      emagent-bench-dispatch-10k
+                      emagent-bench-stream-1mb
+                      emagent-bench-tool-calls-500
+                      emagent-bench-sessions-8
+                      emagent-bench-terminal-10mb
+                      emagent-bench-ui-stream-1mb
+                      emagent-bench-ui-tool-calls-500
+                      emagent-bench-ui-sessions-8
+                      (lambda () (emagent-bench-ui-sessions-8 4))
+                      emagent-bench-ui-visible-window
+                      emagent-bench-ui-long-run))
+    (emagent-bench--isolated workload))
   (kill-emacs (if (cl-every #'identity emagent-bench--results) 0 1)))
 
 (provide 'emagent-bench)

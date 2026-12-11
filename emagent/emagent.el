@@ -683,7 +683,10 @@ The incomplete last line waits in the partial slot."
       (if (null end)
           (setf (emagent--view-partial view) data)
         (let* ((next (1+ end))
-               (lines (split-string (emagent--clean (substring data 0 end)) "\n"))
+               ;; Include the last newline: `string-lines' drops its final
+               ;; terminator but preserves each blank physical line.  Its
+               ;; literal search avoids regexp match data for every line.
+               (lines (string-lines (emagent--clean (substring data 0 next))))
                (tail lines))
           (setf (emagent--view-partial view)
                 (if (= next (length data)) "" (substring data next)))
@@ -2383,7 +2386,7 @@ same.  Without a title, the id identifies the choice on its own."
     (cons (string-join parts "  ") info)))
 
 (defun emagent--replace-session-view (view target window)
-  "Show TARGET in WINDOW if it still shows VIEW, then retire VIEW if safe."
+  "Replace VIEW with TARGET in WINDOW, then retire VIEW if safe."
   (let ((source (emagent--view-buffer view)))
     (when (and (buffer-live-p target)
                (not (eq source target))

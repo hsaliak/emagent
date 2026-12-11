@@ -406,6 +406,20 @@ over 15 ms; 500 tool calls with 3 updates each under 200 ms; 8 sessions
 streaming at once with no drain over 15 ms. A change to the filter, the
 drain or the render path needs a before-and-after run.
 
+The benchmark reports wall-clock peaks, the GC time within each peak,
+maximum time excluding GC, and per-phase GC totals.  Pause gates apply to
+every measured phase, including the filter, and always include GC.
+Time excluding GC is diagnostic only.  Allocation counts cover the timed
+workload and its measurement overhead, not fixture construction.  They
+are object counts, not retained heap size or allocated bytes.
+
+Batch replays manually dispatch and render without running the event
+loop.  Each workload cleans up its timers and chat buffers so delayed
+callbacks cannot keep earlier fixtures alive.  The 4-character stream
+reuses a bounded cycle of input reads while preserving the number of
+messages, payload bytes, and 4 KB read boundaries.  See
+[[file:benchmarks.org][the benchmark investigation]] for measurements and limitations.
+
 * 11. Testing
 
 | Level | Tool | What it covers |

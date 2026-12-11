@@ -4,6 +4,12 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
 
 * 2026-12-11
 
+- Report per-phase garbage collection time, maximum time excluding GC,
+  and allocation counts in ~make bench~.  Pause limits now include the
+  filter.  Isolate workload timers and bound the tiny-chunk traffic fixture
+  so earlier fixtures do not distort later collections.
+- Use literal line splitting when rendering streamed Markdown, preserving
+  blank lines and avoiding regexp searches for each line.
 - A failed start now says what the agent said.  The client calls
   =on-error= before it closes a connection that failed =initialize=, so the
   chat shows the agent's error, such as a missing credential, instead of
