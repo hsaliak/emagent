@@ -19,6 +19,13 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   Emacs calls it when the agent starts, so credentials can be read on
   demand, for example with ~auth-source~, instead of being stored in the
   agent list.
+- Simplify session teardown.  The last chat of a session stops its
+  terminals and closes the session, or deletes it when it is empty.
+  Deleting an empty session now also stops its terminals, and terminals
+  are stopped even after the agent exited.  When the agent cannot
+  delete, an empty session is closed with =session/close= like any other
+  session, instead of being left open.  ~emagent-acp-session-close~
+  takes a new ~:delete~ key, and closing a closed session does nothing.
 
 * 2026-12-10
 

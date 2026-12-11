@@ -28,15 +28,17 @@
                                  :id (plist-get (emagent-test-wire-last (emagent-test-chat-wire chat)) :id)
                                  :result result))))
 
-(cl-defun emagent-test-chat (&key (id "s1") connection wire)
+(cl-defun emagent-test-chat (&key (id "s1") connection wire on-exit)
   "Return a chat with a ready session ID.
-Reuse CONNECTION and WIRE to put a second session on one connection."
+Reuse CONNECTION and WIRE to put a second session on one connection.
+A new connection calls ON-EXIT when its agent exits."
   (unless connection
     (let* ((pair (emagent-test-rpc)))
       (setq wire (cdr pair)
             connection (emagent-acp-connect
                         :rpc (car pair) :name "fake"
-                        :permission-handler #'emagent--permission-handler))
+                        :permission-handler #'emagent--permission-handler
+                        :on-exit on-exit))
       (emagent-test-feed (car pair) (list :jsonrpc "2.0" :id 0
                                           :result (list :protocolVersion 1
                                                         :agentCapabilities emagent-test--caps)))))

@@ -845,77 +845,144 @@
                                          (split-string body "\n")))
                      1)))))))
 
-(ert-deftest emagent-kill-unused-buffer-deletes-the-session ()
-  "Killing a chat that never sent a prompt deletes the empty session."
-  (let ((emagent-delete-empty-session t)
-        (emagent-test--caps '(:loadSession t :promptCapabilities nil
-                              :sessionCapabilities (:list t :delete t :close nil)))
-        deleted)
-    (emagent-test-with-chat chat
-      (cl-letf (((symbol-function 'emagent-acp-session-delete)
-                 (lambda (_connection id &rest _)
-                   (push id deleted)
-                   (remhash id (emagent-acp-connection-sessions
-                                (emagent-test-chat-connection chat))))))
-        (let ((kill-buffer-query-functions nil))
-          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))))
-      (should (equal deleted (list (emagent-acp-session-id
-                                    (emagent-test-chat-session chat))))))))
+;;;; Session teardown
 
-(ert-deftest emagent-kill-used-buffer-keeps-the-session ()
-  "A session that carried a turn is never deleted, even when empty now."
+(defun emagent-test--teardown-methods (chat)
+  "Return the session/close and session/delete requests CHAT sent, oldest first."
+  (seq-filter (lambda (method) (member method '("session/close" "session/delete")))
+              (mapcar (lambda (m) (plist-get m :method))
+                      (emagent-test-wire-messages (emagent-test-chat-wire chat)))))
+
+(ert-deftest emagent-kill-last-buffer-sends-one-teardown ()
+  "The last chat sends at most one teardown: delete when empty, else close.
+A prompt that failed still counts as use."
+  (pcase-dolist (`(,option ,caps ,use ,expected)
+                 '((t (:close nil :delete nil) nil ("session/delete"))
+                   (t (:close nil) nil ("session/close"))
+                   (t (:close nil :delete nil) ended ("session/close"))
+                   (t (:delete nil) failed nil)
+                   (nil (:close nil :delete nil) nil ("session/close"))))
+    (let ((emagent-delete-empty-session option)
+          (emagent-test--caps (list :sessionCapabilities caps)))
+      (emagent-test-with-chat chat
+        (pcase use
+          ('ended (emagent-test--prompt chat "hello")
+                  (emagent-test--end-turn chat))
+          ('failed
+           (let ((prompt (emagent-test--prompt chat "hello")))
+             (emagent-test-feed (emagent-acp-connection-rpc (emagent-test-chat-connection chat))
+                                (list :jsonrpc "2.0" :id (plist-get prompt :id)
+                                      :error '(:code -32603 :message "boom"))))
+           (should (eq (emagent-acp-session-state (emagent-test-chat-session chat)) 'idle))))
+        (emagent-test--kill chat)
+        (ert-info ((format "%S" (list option caps use)))
+          (should (equal (emagent-test--teardown-methods chat) expected))
+          (should (eq (emagent-acp-session-state (emagent-test-chat-session chat)) 'closed))
+          (should-not (emagent-acp-connection-live-p (emagent-test-chat-connection chat))))))))
+
+(ert-deftest emagent-kill-unused-buffer-releases-its-terminals ()
+  "Deleting an empty session also releases its terminals, as a close does."
   (let ((emagent-delete-empty-session t)
-        (emagent-test--caps '(:loadSession t :promptCapabilities nil
-                              :sessionCapabilities (:list t :delete t :close nil)))
-        deleted)
+        (emagent-test--caps '(:sessionCapabilities (:delete nil)))
+        released)
     (emagent-test-with-chat chat
-      (cl-letf (((symbol-function 'emagent-acp-session-delete)
-                 (lambda (_connection id &rest _) (push id deleted))))
-        (emagent-test--prompt chat "hello")
-        (emagent-test--say chat "hi\n")
-        (emagent-test--end-turn chat)
-        (emagent-test--render chat)
-        (let ((kill-buffer-query-functions nil))
-          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))))
-      (should-not deleted))))
+      (cl-letf (((symbol-function 'emagent-acp-terminal-release-session)
+                 (lambda (session) (push session released))))
+        (emagent-test--kill chat))
+      (should (equal released (list (emagent-test-chat-session chat)))))))
 
 (ert-deftest emagent-kill-loaded-buffer-before-replay-keeps-the-session ()
   "Closing a loading chat preserves the existing remote session."
   (let ((emagent-delete-empty-session t)
-        (emagent-test--caps '(:loadSession t :sessionCapabilities (:delete t)))
-        deleted)
+        (emagent-test--caps '(:loadSession t :sessionCapabilities (:delete nil))))
     (emagent-test-with-chat chat
       (let* ((connection (emagent-test-chat-connection chat))
              (view (emagent--make-view connection temporary-file-directory))
-             (buffer (emagent--view-buffer view)))
-        (unwind-protect
-            (progn
-              (emagent-acp-session-load
-               connection "saved-session" temporary-file-directory
-               :on-subscribe (lambda (session) (emagent--attach view session)))
-              (should (eq (emagent-acp-session-state (emagent--view-session view))
-                          'loading))
-              (cl-letf (((symbol-function 'emagent-acp-session-delete)
-                         (lambda (_connection id &rest _) (push id deleted))))
-                (let ((kill-buffer-query-functions nil))
-                  (kill-buffer buffer)))
-              (should-not deleted))
-          (when (buffer-live-p buffer)
-            (let ((kill-buffer-query-functions nil))
-              (kill-buffer buffer))))))))
+             (kill-buffer-query-functions nil))
+        (emagent-acp-session-load
+         connection "saved-session" temporary-file-directory
+         :on-subscribe (lambda (session) (emagent--attach view session)))
+        (should (eq (emagent-acp-session-state (emagent--view-session view)) 'loading))
+        (kill-buffer (emagent--view-buffer view))
+        (should-not (emagent-test--teardown-methods chat))))))
 
-(ert-deftest emagent-kill-unused-buffer-off-option-keeps-session ()
-  "With \`emagent-delete-empty-session' nil, nothing is deleted."
-  (let ((emagent-delete-empty-session nil)
-        (emagent-test--caps '(:loadSession t :promptCapabilities nil
-                              :sessionCapabilities (:list t :delete t :close nil)))
-        deleted)
+(ert-deftest emagent-kill-one-of-two-views-keeps-the-empty-session ()
+  "Only the last view of an empty session deletes it."
+  (let ((emagent-delete-empty-session t)
+        (emagent-test--caps '(:sessionCapabilities (:delete nil))))
     (emagent-test-with-chat chat
-      (cl-letf (((symbol-function 'emagent-acp-session-delete)
-                 (lambda (_connection id &rest _) (push id deleted))))
-        (let ((kill-buffer-query-functions nil))
-          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))))
-      (should-not deleted))))
+      (let* ((session (emagent-test-chat-session chat))
+             (view (emagent--make-view (emagent-test-chat-connection chat)
+                                       temporary-file-directory))
+             (kill-buffer-query-functions nil))
+        (emagent--attach view session)
+        (kill-buffer (emagent--view-buffer view))
+        (should-not (emagent-test--teardown-methods chat))
+        (should (eq (emagent-acp-session-state session) 'idle))
+        (emagent-test--kill chat)
+        (should (equal (emagent-test--teardown-methods chat) '("session/delete")))))))
+
+(ert-deftest emagent-kill-resumed-buffer-keeps-the-session ()
+  "A resumed session starts with no transcript, and is still kept."
+  (let ((emagent-delete-empty-session t)
+        (emagent-test--caps '(:sessionCapabilities (:resume nil :delete nil))))
+    (emagent-test-with-chat chat
+      (let* ((connection (emagent-test-chat-connection chat))
+             (view (emagent--make-view connection temporary-file-directory))
+             (kill-buffer-query-functions nil))
+        (emagent-acp-session-resume connection "saved" temporary-file-directory
+                                    :on-success (lambda (s) (emagent--attach view s)))
+        (emagent-test--reply chat nil)
+        (let ((session (emagent--view-session view)))
+          (should (eq (emagent-acp-session-state session) 'idle))
+          (should-not (emagent-acp-session-transcript session)))
+        (kill-buffer (emagent--view-buffer view))
+        (should-not (emagent-test--teardown-methods chat))))))
+
+(ert-deftest emagent-sessions-close-sends-one-teardown ()
+  "`k' in the sessions buffer deletes an empty session or closes a used one, once."
+  (require 'emagent-sessions)
+  (let ((emagent-delete-empty-session t)
+        (emagent-test--caps '(:sessionCapabilities (:close nil :delete nil))))
+    (dolist (used '(nil t))
+      (emagent-test-with-chat chat
+        (when used
+          (emagent-test--prompt chat "hello")
+          (emagent-test--end-turn chat))
+        (cl-letf (((symbol-function 'emagent-sessions--session)
+                   (lambda () (emagent-test-chat-session chat)))
+                  ((symbol-function 'emagent-sessions-refresh) #'ignore)
+                  ((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (emagent-sessions-close))
+        (ert-info ((format "used: %s" used))
+          (should (equal (emagent-test--teardown-methods chat)
+                         (if used '("session/close") '("session/delete"))))
+          (should-not (buffer-live-p (emagent--view-buffer (emagent-test-chat-view chat)))))))))
+
+(ert-deftest emagent-kill-last-view-forgets-the-connection ()
+  "The last chat on a connection stops it, and the connection list drops it."
+  (let* ((chat (emagent-test-chat :on-exit #'emagent--exited))
+         (connection (emagent-test-chat-connection chat))
+         (emagent--connections (list connection)))
+    (emagent-test--kill chat)
+    (should-not (emagent-acp-connection-live-p connection))
+    (should-not (memq connection emagent--connections))))
+
+(ert-deftest emagent-agent-exit-forgets-the-connection ()
+  "An agent that exits leaves the connection list.
+Its terminals are still released when the last chat goes, though
+the session is closed by then."
+  (let* ((chat (emagent-test-chat :on-exit #'emagent--exited))
+         (connection (emagent-test-chat-connection chat))
+         (emagent--connections (list connection))
+         released)
+    (emagent-acp-rpc--closed (emagent-acp-connection-rpc connection) "killed")
+    (should-not (memq connection emagent--connections))
+    (should (eq (emagent-acp-session-state (emagent-test-chat-session chat)) 'closed))
+    (cl-letf (((symbol-function 'emagent-acp-terminal-release-session)
+               (lambda (session) (push session released))))
+      (emagent-test--kill chat))
+    (should (equal released (list (emagent-test-chat-session chat))))))
 
 ;;;; Startup failures
 
