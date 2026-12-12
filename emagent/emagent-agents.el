@@ -17,8 +17,8 @@
   :prefix "emagent-")
 
 (defcustom emagent-agents
-  '(("Claude" :command ("npx" "-y" "@agentclientprotocol/claude-agent-acp"))
-    ("Codex" :command ("npx" "-y" "@agentclientprotocol/codex-acp"))
+  '(("Claude" :command ("npx" "--prefer-offline" "-y" "@agentclientprotocol/claude-agent-acp"))
+    ("Codex" :command ("npx" "--prefer-offline" "-y" "@agentclientprotocol/codex-acp"))
     ("Antigravity" :command ("agy" "acp")))
   "The ACP agents that `emagent' can start.
 Each entry is (NAME . PLIST).  PLIST has `:command', a list of
