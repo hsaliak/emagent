@@ -2,6 +2,11 @@
 
 Notable changes to ~emagent~ and ~emagent-acp-client~.
 
+* 2026-12-13
+
+- Prefer cached npm packages when starting the default Claude and Codex
+  agents, with network fallback when packages are missing from the cache.
+
 * 2026-12-12
 
 - ~emagent-status~ (=C-c C-i=) shows startup and exit details, initialization
