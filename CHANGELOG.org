@@ -2,6 +2,16 @@
 
 Notable changes to ~emagent~ and ~emagent-acp-client~.
 
+* 2026-12-12
+
+- ~emagent-status~ (=C-c C-i=) shows startup and exit details, initialization
+  errors, and agent stderr alongside session status.  Press =g= to refresh.
+- ~emagent-start-acp-capture~ and ~emagent-stop-acp-capture~ record live
+  ACP traffic to a JSONL file you choose.  The status buffer can open the
+  file or show a message list with JSON details.
+- Keep an agent's final stderr line when it exits without a newline.
+  Report capture write failures in status and when stopping a capture.
+
 * 2026-12-11
 
 - Report per-phase garbage collection time, maximum time excluding GC,

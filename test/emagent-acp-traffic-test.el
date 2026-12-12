@@ -122,11 +122,33 @@
         (funcall log nil 'out (format "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"m\"}" i)))
       (emagent-acp-traffic-close recorder)
       (funcall log nil 'out "{\"later\":1}")
-      (emagent-acp-traffic-flush recorder)
+      (should-not (emagent-acp-traffic-pending recorder))
+      (should-not (emagent-acp-traffic-timer recorder))
       (should (< (file-attribute-size (file-attributes file)) 260))
-      (let ((lines (with-temp-buffer (insert-file-contents file)
-                                     (split-string (buffer-string) "\n" t))))
-        (should (equal (car (last lines)) "{\"truncated\":true}"))))))
+      (let ((entries (emagent-acp-traffic-read file t)))
+        (should (numberp (plist-get (car entries) :t)))
+        (should (equal (car (last entries)) '(:truncated t)))))))
+
+(ert-deftest emagent-acp-traffic-exclusive-file-must-remain-in-place ()
+  "An exclusive capture stops if its file is moved."
+  (let* ((directory (make-temp-file "emagent-traffic-" t))
+         (file (expand-file-name "capture.jsonl" directory))
+         (moved (expand-file-name "moved.jsonl" directory))
+         (recorder (emagent-acp-traffic-open file t))
+         (log (emagent-acp-traffic-function recorder)))
+    (unwind-protect
+        (progn
+          (funcall log nil 'out "{\"method\":\"first\"}")
+          (emagent-acp-traffic-flush recorder)
+          (rename-file file moved)
+          (should-error (emagent-acp-traffic-close recorder) :type 'file-error)
+          (should-not (file-exists-p file))
+          (should (= (length (emagent-acp-traffic-read moved)) 1))
+          (funcall log nil 'out "{\"method\":\"later\"}")
+          (should-not (emagent-acp-traffic-pending recorder))
+          (should-not (emagent-acp-traffic-timer recorder)))
+      (ignore-error file-error (emagent-acp-traffic-close recorder))
+      (delete-directory directory t))))
 
 (ert-deftest emagent-acp-traffic-through-connection ()
   "A connection with the recorder logs the initialize exchange."

@@ -254,7 +254,7 @@
         (progn
           (should (equal (emagent-acp-rpc-request-sync rpc "initialize" '(:protocolVersion 1) 10)
                          '(:protocolVersion 1)))
-          (should (emagent-test-wait (lambda () exited)))
+          (should (emagent-test-wait (lambda () (and exited stderr))))
           (should (equal (reverse notes) '(("hello" :n 1))))
           (should (member "fake stderr line" stderr))
           (should (string-match-p "finished" exited)))

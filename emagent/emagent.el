@@ -1771,6 +1771,9 @@ shows the sessions."
 (autoload 'emagent-show-side-panes "emagent-review" nil t)
 (autoload 'emagent-export-org "emagent-review" nil t)
 (autoload 'emagent-review-after-turn "emagent-review")
+(autoload 'emagent-status "emagent-status" nil t)
+(autoload 'emagent-start-acp-capture "emagent-status" nil t)
+(autoload 'emagent-stop-acp-capture "emagent-status" nil t)
 (autoload 'emagent-menu "emagent-menu" "Show the menu of this chat." t)
 (autoload 'emagent-paste-image "emagent-clipboard" nil t)
 (autoload 'emagent-clipboard-yank-media "emagent-clipboard")
@@ -2165,23 +2168,34 @@ when the input becomes empty or stops being empty."
     (dolist (callbacks waiting)
       (if error (funcall (cdr callbacks) error) (funcall (car callbacks))))))
 
+(defun emagent--ready (connection)
+  "Record when CONNECTION became ready and run its waiting callbacks."
+  (emagent--plist-put connection :emagent-ready-at (current-time))
+  (emagent--run-waiting connection nil))
+
 (defun emagent--connect (name directory)
   "Start the registry agent NAME in DIRECTORY and return its connection."
   (let* ((agent (or (emagent-agent name) (user-error "Unknown agent: %s" name)))
          (stderr (generate-new-buffer (format " *emagent-stderr: %s*" name)))
-         (connection
-          (emagent-acp-connect
-           :name name
-           :command (plist-get agent :command)
-           :environment (plist-get agent :environment)
-           :directory directory
-           :permission-handler #'emagent--permission-handler
-           :request-handlers (append (emagent-acp-fs-handlers) (emagent-acp-terminal-handlers))
-           :stderr-function (lambda (line) (emagent--stderr stderr line))
-           :on-ready (lambda (connection) (emagent--run-waiting connection nil))
-           :on-error (lambda (connection err) (emagent--run-waiting connection err))
-           :on-exit #'emagent--exited)))
+         (started-at (current-time))
+         connection)
+    (unwind-protect
+        (setq connection
+              (emagent-acp-connect
+               :name name
+               :command (plist-get agent :command)
+               :environment (plist-get agent :environment)
+               :directory directory
+               :permission-handler #'emagent--permission-handler
+               :request-handlers (append (emagent-acp-fs-handlers) (emagent-acp-terminal-handlers))
+               :stderr-function (lambda (line) (emagent--stderr stderr line))
+               :on-ready #'emagent--ready
+               :on-error #'emagent--run-waiting
+               :on-exit #'emagent--exited))
+      (unless connection
+        (kill-buffer stderr)))
     (emagent--plist-put connection :emagent-stderr stderr)
+    (emagent--plist-put connection :emagent-started-at started-at)
     (push connection emagent--connections)
     connection))
 
@@ -2189,6 +2203,9 @@ when the input becomes empty or stops being empty."
   "Tell the views of CONNECTION that its agent exited with EVENT.
 A connection that failed already reported the agent's error through
 its start callback, so its exit is cleanup rather than news."
+  (emagent--plist-put connection :emagent-exit (cons (current-time) event))
+  (when-let* ((stop (emagent--plist connection :emagent-stop-traffic)))
+    (funcall stop t))
   (setq emagent--connections (delq connection emagent--connections))
   (unless (eq (emagent-acp-connection-state connection) 'failed)
     (emagent--run-waiting connection (list :message (format "Agent exited: %s" event)))
@@ -2870,34 +2887,6 @@ The choices are built from the options that the agent advertises."
                                   (emagent-acp-config-option-values option))
                         :name)
              (format "%s" current))))))
-
-(defun emagent-status ()
-  "Show the state of this session and its connection."
-  (interactive)
-  (let* ((view (emagent--view))
-         (session (emagent--view-session view))
-         (connection (emagent--view-connection view)))
-    (with-help-window "*emagent status*"
-      (princ (format "Agent:        %s %s\n" (emagent-acp-connection-name connection)
-                     (or (plist-get (emagent-acp-connection-agent-info connection) :version) "")))
-      (princ (format "Connection:   %s, %d protocol faults\n"
-                     (emagent-acp-connection-state connection)
-                     (emagent-acp-connection-violations connection)))
-      (when session
-        (princ (format "Session:      %s (%s)\n" (emagent-acp-session-id session)
-                       (emagent-acp-session-state session)))
-        (princ (format "Title:        %s\n" (or (emagent-acp-session-title session) "-")))
-        (princ (format "Roots:        %s\n" (string-join (emagent-acp-session-roots session) ", ")))
-        (princ (format "Permissions:  %s\n" (emagent-session-policy session)))
-        (princ (format "Usage:        %s\n" (let ((u (emagent--usage-text session)))
-                                              (if (string-empty-p u) "-" u))))
-        (princ (format "Last stop:    %s\n" (or (emagent-acp-session-stop-reason session) "-")))
-        (seq-doseq (option (emagent-acp-session-config-options session))
-          (princ (format "Option:       %s = %s\n" (plist-get option :name)
-                         (emagent--config-current option))))
-        (princ (format "Commands:     %s\n"
-                       (mapconcat (lambda (c) (concat "/" (plist-get c :name)))
-                                  (emagent-acp-session-commands session) " ")))))))
 
 (defun emagent--set-tools-folded (fold)
   "FOLD or unfold every tool section of this buffer."

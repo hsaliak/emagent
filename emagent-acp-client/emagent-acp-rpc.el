@@ -376,6 +376,28 @@ are as in the slots of `emagent-acp-rpc'."
    :error-handler error-handler :exit-handler exit-handler
    :log-function log-function))
 
+(defun emagent-acp-rpc--stderr-pipe (rpc program handler)
+  "Return the stderr pipe for PROGRAM on RPC, with line callback HANDLER."
+  (let ((partial ""))
+    (make-pipe-process
+     :name (format "emagent-acp-stderr<%s>" program)
+     :noquery t :coding 'utf-8-unix
+     :filter
+     (if handler
+         (lambda (_process text)
+           (let ((data (concat partial text)) (start 0) pos)
+             (while (setq pos (string-search "\n" data start))
+               (emagent-acp-rpc--call rpc handler (substring data start pos))
+               (setq start (1+ pos)))
+             (setq partial (substring data start))))
+       #'ignore)
+     :sentinel
+     (lambda (process _event)
+       (unless (or (process-live-p process) (string-empty-p partial))
+         (let ((line partial))
+           (setq partial "")
+           (emagent-acp-rpc--call rpc handler line)))))))
+
 (cl-defun emagent-acp-rpc-start (&key name command directory environment
                                       request-handler notification-handler
                                       error-handler exit-handler
@@ -387,8 +409,9 @@ ENVIRONMENT is a list of \"VAR=VALUE\" strings added to the
 environment, or a function of no arguments that returns that list;
 it is called once, when the agent starts, so a caller can look the
 values up then instead of storing secrets in the agent registry.
-STDERR-FUNCTION is called with each complete line
-of standard error.  The other keys are as in `emagent-acp-rpc-make'.
+STDERR-FUNCTION is called with each line of standard error,
+including an unterminated line when the stderr pipe closes.
+The other keys are as in `emagent-acp-rpc-make'.
 Return the `emagent-acp-rpc' object."
   (let* ((rpc (emagent-acp-rpc-make
                :name (or name (car command))
@@ -401,36 +424,33 @@ Return the `emagent-acp-rpc' object."
                               (or directory default-directory))))
          (environment (if (functionp environment) (funcall environment) environment))
          (process-environment (append environment process-environment))
-         (stderr-partial "")
-         (stderr (make-pipe-process
-                  :name (format "emagent-acp-stderr<%s>" (car command))
-                  :noquery t :coding 'utf-8-unix
-                  :filter
-                  (lambda (_process text)
-                    (let ((data (concat stderr-partial text)) (start 0) pos)
-                      (while (setq pos (string-search "\n" data start))
-                        (when stderr-function
-                          (emagent-acp-rpc--call
-                           rpc stderr-function (substring data start pos)))
-                        (setq start (1+ pos)))
-                      (setq stderr-partial (substring data start))))
-                  :sentinel #'ignore))
-         (process (make-process
-                   :name (format "emagent-acp<%s>" (car command))
-                   :command command
-                   :connection-type 'pipe
-                   :coding 'utf-8-unix
-                   :noquery t
-                   :stderr stderr
-                   :filter (lambda (_process text)
-                             (emagent-acp-rpc--log rpc 'in text)
-                             (emagent-acp-rpc-receive rpc text))
-                   :sentinel
-                   (lambda (process event)
-                     (unless (process-live-p process)
-                       (when (process-live-p stderr)
-                         (delete-process stderr))
-                       (emagent-acp-rpc--closed rpc (string-trim event)))))))
+         (stderr (emagent-acp-rpc--stderr-pipe rpc (car command) stderr-function))
+         process)
+    (unwind-protect
+        (setq process
+              (make-process
+               :name (format "emagent-acp<%s>" (car command))
+               :command command
+               :connection-type 'pipe
+               :coding 'utf-8-unix
+               :noquery t
+               :stderr stderr
+               :filter (lambda (_process text)
+                         (emagent-acp-rpc--log rpc 'in text)
+                         (emagent-acp-rpc-receive rpc text))
+               :sentinel
+               (lambda (process event)
+                 (unless (process-live-p process)
+                   ;; Let the stderr pipe deliver its remaining output.  A
+                   ;; descendant may hold it open after the agent exits.
+                   (when (process-live-p stderr)
+                     (run-at-time emagent-acp-shutdown-grace nil
+                                  (lambda ()
+                                    (when (process-live-p stderr)
+                                      (delete-process stderr)))))
+                   (emagent-acp-rpc--closed rpc (string-trim event))))))
+      (unless process
+        (delete-process stderr)))
     (setf (emagent-acp-rpc-process rpc) process
           (emagent-acp-rpc-send-function rpc)
           (lambda (line) (process-send-string process line)))

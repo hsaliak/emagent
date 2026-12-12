@@ -62,27 +62,38 @@ uses them."
                (:copier nil))
   "One traffic recorder."
   (file nil) (start 0.0)
+  (file-id nil :documentation "Identity of the file created for an exclusive capture.")
   (pending nil :documentation "Queued (DIRECTION TIME TEXT), newest first.")
   (partial "" :documentation "Incoming text after the last newline.")
   (written 0 :documentation "Bytes written so far.")
   (full nil :documentation "Non-nil when the size limit was reached.")
+  (error nil :documentation "File error that stopped the recorder, or nil.")
   (timer nil))
 
-(defun emagent-acp-traffic-open (file)
-  "Return a recorder that writes to FILE, which is emptied first."
-  (make-directory (file-name-directory (expand-file-name file)) t)
-  (write-region "" nil file nil 'silent)
-  (emagent-acp-traffic--make :file (expand-file-name file) :start (float-time)))
+(defun emagent-acp-traffic-open (file &optional exclusive)
+  "Return a recorder that writes to FILE.
+With EXCLUSIVE, create FILE privately and signal if it already exists.
+Otherwise empty an existing FILE."
+  (let ((file (expand-file-name file)))
+    (make-directory (file-name-directory file) t)
+    (if exclusive
+        (with-file-modes #o600
+          (write-region "" nil file nil 'silent nil 'excl))
+      (write-region "" nil file nil 'silent))
+    (emagent-acp-traffic--make :file file :start (float-time)
+                              :file-id (and exclusive (emagent-acp-traffic--file-id file)))))
 
 (defun emagent-acp-traffic-function (recorder)
   "Return the `:log-function' for `emagent-acp-connect' that feeds RECORDER."
   (lambda (_rpc direction text)
-    (when (memq direction '(in out))
+    (when (and (memq direction '(in out))
+               (not (emagent-acp-traffic-full recorder))
+               (not (emagent-acp-traffic-error recorder)))
       (push (list direction (float-time) text) (emagent-acp-traffic-pending recorder))
       (unless (emagent-acp-traffic-timer recorder)
         (setf (emagent-acp-traffic-timer recorder)
               (run-at-time emagent-acp-traffic-flush-delay nil
-                           #'emagent-acp-traffic-flush recorder))))))
+                           #'emagent-acp-traffic--flush-on-timer recorder))))))
 
 ;;;; Redaction
 
@@ -190,28 +201,57 @@ Anything that is not a vector is redacted whole."
     (setf (emagent-acp-traffic-pending recorder) nil)
     (nreverse lines)))
 
+(defun emagent-acp-traffic--file-id (file)
+  "Return the identity of regular FILE, or nil if unavailable."
+  (when-let* ((attributes (file-attributes file))
+              ((null (file-attribute-type attributes))))
+    (file-attribute-file-identifier attributes)))
+
+(defun emagent-acp-traffic--flush-on-timer (recorder)
+  "Flush RECORDER, leaving any file error on it for the caller to inspect."
+  (ignore-error file-error (emagent-acp-traffic-flush recorder)))
+
 (defun emagent-acp-traffic-flush (recorder)
-  "Write the queued traffic of RECORDER to its file."
+  "Write the queued traffic of RECORDER to its file.
+Signal a file error if writing has failed."
+  (when-let* ((err (emagent-acp-traffic-error recorder)))
+    (signal (car err) (cdr err)))
   (when-let* ((timer (emagent-acp-traffic-timer recorder)))
     (cancel-timer timer)
     (setf (emagent-acp-traffic-timer recorder) nil))
+  (condition-case err
+      (let ((file (emagent-acp-traffic-file recorder))
+            (file-id (emagent-acp-traffic-file-id recorder)))
+        (when (and file-id (not (equal file-id (emagent-acp-traffic--file-id file))))
+          (signal 'file-error (list "ACP capture file was removed or replaced" file)))
+        (emagent-acp-traffic--write-pending recorder))
+    (file-error
+     (setf (emagent-acp-traffic-error recorder) err
+           (emagent-acp-traffic-pending recorder) nil
+           (emagent-acp-traffic-partial recorder) "")
+     (signal (car err) (cdr err)))))
+
+(defun emagent-acp-traffic--write-pending (recorder)
+  "Redact the queued traffic of RECORDER and append it within the size cap."
   (let ((lines (emagent-acp-traffic--lines recorder)))
     (when (and lines (not (emagent-acp-traffic-full recorder)))
       (let ((emagent-acp-traffic--paths (emagent-acp-traffic--local-paths))
-            (text nil) (bytes (emagent-acp-traffic-written recorder)))
+            (text nil) full (bytes (emagent-acp-traffic-written recorder)))
         (catch 'full
           (dolist (line lines)
             (let ((out (apply #'emagent-acp-traffic--envelope recorder line)))
               (when (> (+ bytes (string-bytes out)) emagent-acp-traffic-max-bytes)
-                (setf (emagent-acp-traffic-full recorder) t)
+                (setq full t)
                 (push (concat (emagent-acp-json-serialize '(:truncated t)) "\n") text)
                 (throw 'full nil))
               (setq bytes (+ bytes (string-bytes out)))
               (push out text))))
-        (setf (emagent-acp-traffic-written recorder) bytes)
         (let ((coding-system-for-write 'utf-8-unix))
-          (write-region (apply #'concat (nreverse text)) nil
-                        (emagent-acp-traffic-file recorder) t 'silent))))))
+          (with-file-modes (if (emagent-acp-traffic-file-id recorder) #o600 (default-file-modes))
+            (write-region (apply #'concat (nreverse text)) nil
+                          (emagent-acp-traffic-file recorder) t 'silent)))
+        (setf (emagent-acp-traffic-written recorder) bytes
+              (emagent-acp-traffic-full recorder) full)))))
 
 (defun emagent-acp-traffic-close (recorder)
   "Write the rest of RECORDER, including an incomplete last line."
@@ -248,11 +288,12 @@ that is a raw message, without the log envelope, is redacted whole."
       (write-region (mapconcat (lambda (l) (concat l "\n")) (nreverse lines) "")
                     nil file nil 'silent))))
 
-(defun emagent-acp-traffic-read (file)
+(defun emagent-acp-traffic-read (file &optional envelopes)
   "Return the messages of the JSONL FILE as (DIRECTION . MESSAGE), in order.
 FILE is a traffic log or a raw probe of messages.  DIRECTION is `in',
 `out', or nil when the file does not say.  Lines that are not JSON
-objects are skipped."
+objects are skipped.  With ENVELOPES non-nil, return the JSON objects
+as written, including timestamps and any truncation marker."
   (with-temp-buffer
     (insert-file-contents file)
     (goto-char (point-min))
@@ -261,10 +302,12 @@ objects are skipped."
         (let* ((line (buffer-substring-no-properties (point) (line-end-position)))
                (object (ignore-errors (emagent-acp-json-parse line))))
           (when (consp object)
-            (if (plist-member object :dir)
-                (when (consp (plist-get object :msg))
-                  (push (cons (intern (plist-get object :dir)) (plist-get object :msg)) messages))
-              (push (cons nil object) messages))))
+            (cond
+             (envelopes (push object messages))
+             ((plist-member object :dir)
+              (when (consp (plist-get object :msg))
+                (push (cons (intern (plist-get object :dir)) (plist-get object :msg)) messages)))
+             (t (push (cons nil object) messages)))))
         (forward-line 1))
       (nreverse messages))))
 

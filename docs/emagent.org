@@ -525,10 +525,12 @@ text:
 :DESCRIPTION: When an agent does not start or behaves oddly.
 :END:
 
-- The agent does not start :: Run its command from
-  ~emagent-agents~ in a shell.  The agent's error output is in the
-  hidden buffer =*emagent-stderr: NAME*=; use =C-x b= and type a space
-  first to find it.
+- The agent does not start or exits unexpectedly :: From the chat,
+  press =C-c C-i= (~emagent-status~) to see when the process started,
+  became ready and exited, along with any initialization error and
+  captured agent stderr.  Press =g= in the status buffer to refresh it.
+  If Emacs cannot launch the executable, try the command from
+  ~emagent-agents~ in a shell.
 - The agent asks for a login :: Log in with the agent's own tools, or
   choose one of the methods that emagent offers.
 - Slash or file completion shows nothing :: Run =M-x completion-at-point=
@@ -536,9 +538,23 @@ text:
   The connected agent must advertise commands before they appear.
   For file completion, start the path with =@=.
 - Something looks wrong in a session :: =C-c C-i= shows the session
-  state and the number of protocol errors that the agent made.
-  emagent ignores what it does not understand and continues, so an
-  agent error does not stop the chat.
+  state, the last turn's stop reason, and the number of protocol faults.
+
+To capture ACP traffic from a running chat, run
+=M-x emagent-start-acp-capture= and choose a new JSONL file.
+=M-x emagent-stop-acp-capture= stops recording and flushes the file.
+The agent's exit ends the capture too.  Capture starts when the file
+is opened and includes all sessions sharing that agent process.
+
+From the status buffer, use =TAB= and =RET= on /Open ACP log/ to visit
+the file read-only.  Use /Inspect ACP traffic/ to browse a table with
+elapsed time, sender, method or message type, and request ID.  Press
+=RET= on a row to read its JSON and =g= to load new messages.
+
+The capture file is private and stays available after the agent exits.
+~emagent-acp-traffic-max-bytes~ caps it at 10 MiB by default.  The recorder
+redacts known secret fields, and the log can still contain prompts,
+responses and tool data.
 
 The known differences between agents are in =docs/CONFORMANCE.org= in
 the repository.

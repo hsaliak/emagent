@@ -173,10 +173,15 @@ Keys in the chat buffer:
 | ~C-c C-r~ | Answer a permission request. |
 | ~C-c C-s~ | Switch to the selected session and replace the current chat by default. |
 | ~C-u C-c C-s~ | Switch to the selected session and keep the source chat open by default. |
-| ~C-c C-i~ | Show the session status. |
+| ~C-c C-i~ | Show session status, connection lifecycle, and agent stderr. |
 | ~C-c C-z~, ~C-c C-o~ | Fold all tool calls, unfold them. ~TAB~ folds one section. |
 
 Set ~emagent-switch-replace-buffer~ to nil to swap the two shortcuts.
+
+Run ~M-x emagent-start-acp-capture~ from a chat and choose a new JSONL
+file to record ACP messages from its agent process.  Run
+~M-x emagent-stop-acp-capture~ to finish.  From =C-c C-i=, use
+/Open ACP log/ or /Inspect ACP traffic/ to read the recording.
 
 For global shortcuts, hooks, and side window settings, see the
 [[file:docs/emagent.org][user manual]].
