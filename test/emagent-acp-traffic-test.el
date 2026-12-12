@@ -122,11 +122,12 @@
         (funcall log nil 'out (format "{\"jsonrpc\":\"2.0\",\"id\":%d,\"method\":\"m\"}" i)))
       (emagent-acp-traffic-close recorder)
       (funcall log nil 'out "{\"later\":1}")
-      (emagent-acp-traffic-flush recorder)
+      (should-not (emagent-acp-traffic-pending recorder))
+      (should-not (emagent-acp-traffic-timer recorder))
       (should (< (file-attribute-size (file-attributes file)) 260))
-      (let ((lines (with-temp-buffer (insert-file-contents file)
-                                     (split-string (buffer-string) "\n" t))))
-        (should (equal (car (last lines)) "{\"truncated\":true}"))))))
+      (let ((entries (emagent-acp-traffic-read file t)))
+        (should (numberp (plist-get (car entries) :t)))
+        (should (equal (car (last entries)) '(:truncated t)))))))
 
 (ert-deftest emagent-acp-traffic-through-connection ()
   "A connection with the recorder logs the initialize exchange."

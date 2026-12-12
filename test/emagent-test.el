@@ -14,6 +14,7 @@
 (require 'ert)
 (require 'emagent-test-helpers)
 (require 'emagent-chat-test-helpers)
+(require 'emagent-status)
 
 ;;;; Messages
 
@@ -1055,9 +1056,133 @@ install, on a connection that fails its `initialize'."
           (let ((text (with-current-buffer (emagent--view-buffer view)
                         (buffer-string))))
             (should (string-match-p "Agent failed: no login (-32600)" text))
-            (should-not (string-match-p "shutdown" text))))
+            (should-not (string-match-p "shutdown" text)))
+          (with-temp-buffer
+            (emagent-status-mode)
+            (setq emagent--status-view view)
+            (revert-buffer)
+            (should (string-search "Error:        no login (-32600)" (buffer-string)))
+            (should (string-search "(shutdown)" (buffer-string)))))
       (kill-buffer (emagent--view-buffer view))
       (emagent-acp-disconnect connection))))
+
+;;;; Diagnostics
+
+(ert-deftest emagent-status-and-traffic-over-pipes ()
+  "Status and the traffic viewer expose diagnostics for the chat's process."
+  (let* ((emagent-agents
+          (list (list "fake" :command (emagent-test-fake-agent-command "diagnostics"))))
+         (emagent--connections nil)
+         (temporary-file-directory
+          (file-name-as-directory (make-temp-file "emagent-diagnostics-" t)))
+         (file (expand-file-name "chosen.jsonl" temporary-file-directory))
+         (emagent-history-file (make-temp-file "emagent-history"))
+         (emagent--history-loaded t)
+         (emagent-history nil)
+         (view (emagent-start "fake" temporary-file-directory))
+         (chat (emagent--view-buffer view))
+         (connection (emagent--view-connection view))
+         (stderr (emagent--plist connection :emagent-stderr))
+         status traffic details raw)
+    (unwind-protect
+        (save-window-excursion
+          (should (emagent-test-wait (lambda () (emagent--view-session view))))
+          (setq status (with-current-buffer chat (window-buffer (emagent-status))))
+          (with-current-buffer status
+            (should (string-search "Started:" (buffer-string)))
+            (should (string-search "Ready:" (buffer-string)))
+            (should (string-search "agent starting" (buffer-string)))
+            (should (string-search "ACP capture:  off" (buffer-string))))
+          (with-current-buffer chat
+            (cl-letf (((symbol-function 'read-file-name) (lambda (&rest _) file)))
+              (call-interactively #'emagent-start-acp-capture)))
+          (with-current-buffer status
+            (revert-buffer)
+            (should (string-search "ACP capture:  recording" (buffer-string))))
+          (emagent-send-text view "Go")
+          (should (emagent-test-wait (lambda () (emagent--plist connection :emagent-exit))))
+          (with-current-buffer status
+            (revert-buffer)
+            (should (string-search "Exited:" (buffer-string)))
+            (should (string-search "agent shutting down" (buffer-string)))
+            (should (string-search "Last stop:    end_turn" (buffer-string)))
+            (should (string-search "ACP capture:  stopped" (buffer-string)))
+            (goto-char (point-min))
+            (search-forward "Open ACP log")
+            (button-activate (button-at (1- (point))))
+            (setq raw (current-buffer)))
+          (with-current-buffer raw
+            (should buffer-read-only)
+            (should (file-equal-p buffer-file-name file))
+            (should (string-search "\"method\":\"session/prompt\"" (buffer-string)))
+            (should-not (string-search "\"method\":\"initialize\"" (buffer-string)))
+            (should-not (string-search "capture-test-secret" (buffer-string))))
+          (with-current-buffer status
+            (goto-char (point-min))
+            (search-forward "Inspect ACP traffic")
+            (button-activate (button-at (1- (point))))
+            (setq traffic (current-buffer)))
+          (with-current-buffer traffic
+            (goto-char (point-min))
+            (should (looking-at-p ".*Client.*session/prompt"))
+            (should (search-forward "agent_message_chunk" nil t))
+            (should (search-forward "Response" nil t))
+            (setq details (window-buffer (emagent-traffic-show-message)))
+            (with-current-buffer details
+              (should (string-search "\"stopReason\"" (buffer-string)))
+              (should (string-search "<redacted>" (buffer-string)))
+              (should-not (string-search "capture-test-secret" (buffer-string)))))
+          (should (= (logand (file-modes file) #o077) 0)))
+      (emagent-acp-disconnect connection)
+      (mapc #'kill-buffer (delq nil (list status traffic details raw chat stderr)))
+      (delete-file emagent-history-file)
+      (delete-directory temporary-file-directory t))))
+
+(ert-deftest emagent-status-without-a-traffic-recording ()
+  "Status offers to start a capture for a live connection."
+  (emagent-test-with-chat chat
+    (save-window-excursion
+      (let ((status (with-current-buffer (emagent--view-buffer (emagent-test-chat-view chat))
+                      (window-buffer (emagent-status)))))
+        (unwind-protect
+            (with-current-buffer status
+              (should (string-search "ACP capture:  off" (buffer-string)))
+              (should (string-search "Start ACP capture" (buffer-string))))
+          (kill-buffer status))))))
+
+(ert-deftest emagent-stop-acp-capture-restores-the-connection-logger ()
+  "Stop flushes promptly, and capture leaves existing files and loggers alone."
+  (emagent-test-with-chat chat
+    (let* ((directory (make-temp-file "emagent-capture-" t))
+           (file (expand-file-name "capture.jsonl" directory))
+           (existing (expand-file-name "existing.jsonl" directory))
+           (rpc (emagent-acp-connection-rpc (emagent-test-chat-connection chat)))
+           (seen nil)
+           (previous (lambda (_rpc _direction text) (push text seen))))
+      (unwind-protect
+          (with-current-buffer (emagent--view-buffer (emagent-test-chat-view chat))
+            (setf (emagent-acp-rpc-log-function rpc) previous)
+            (write-region "Keep me" nil existing nil 'silent)
+            (should-error (emagent-start-acp-capture existing) :type 'file-already-exists)
+            (should (equal (with-temp-buffer (insert-file-contents existing) (buffer-string))
+                           "Keep me"))
+            (emagent-start-acp-capture file)
+            (should-error (emagent-start-acp-capture existing) :type 'user-error)
+            (emagent-test--prompt chat "Within capture")
+            (emagent-test--end-turn chat)
+            (emagent-stop-acp-capture)
+            (should (eq (emagent-acp-rpc-log-function rpc) previous))
+            (emagent-test--prompt chat "After capture")
+            (emagent-test--end-turn chat)
+            (should (= (length seen) 2))
+            (let ((messages (emagent-acp-traffic-read file)))
+              (should (= (length messages) 1))
+              (should (equal (emagent-acp-json-get (cdar messages) :method) "session/prompt"))
+              (should (equal (plist-get (aref (emagent-acp-json-get (cdar messages) :params :prompt)
+                                             0)
+                                        :text)
+                             "Within capture"))))
+        (delete-directory directory t)))))
 
 ;;;; Lifecycle hooks
 
