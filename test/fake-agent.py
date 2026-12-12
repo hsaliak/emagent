@@ -20,6 +20,7 @@ A scenario is JSONL. Each line is one step:
   {"sleep": 0.1}
   {"raw": "text"}                    write raw text (for malformed tests)
   {"stderr": "text"}                 write a line to stderr
+  {"stderr_raw": "text"}             write to stderr without a newline
   {"exit": 0}                        exit with this code
 
 Strings in a step may contain "$SID" (replaced by the "sessionId" value of
@@ -113,6 +114,9 @@ def main():
             sys.stdout.flush()
         elif "stderr" in step:
             sys.stderr.write(step["stderr"] + "\n")
+            sys.stderr.flush()
+        elif "stderr_raw" in step:
+            sys.stderr.write(step["stderr_raw"])
             sys.stderr.flush()
         elif "exit" in step:
             sys.exit(step["exit"])

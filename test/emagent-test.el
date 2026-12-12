@@ -1100,7 +1100,12 @@ install, on a connection that fails its `initialize'."
             (revert-buffer)
             (should (string-search "ACP capture:  recording" (buffer-string))))
           (emagent-send-text view "Go")
-          (should (emagent-test-wait (lambda () (emagent--plist connection :emagent-exit))))
+          (should (emagent-test-wait
+                   (lambda ()
+                     (and (emagent--plist connection :emagent-exit)
+                          (with-current-buffer stderr
+                            (string-search "agent shutting down" (buffer-string)))))
+                   2))
           (with-current-buffer status
             (revert-buffer)
             (should (string-search "Exited:" (buffer-string)))
@@ -1182,6 +1187,31 @@ install, on a connection that fails its `initialize'."
                                              0)
                                         :text)
                              "Within capture"))))
+        (delete-directory directory t)))))
+
+(ert-deftest emagent-stop-acp-capture-reports-background-write-failure ()
+  "Status and stop report an earlier write failure even if writes work again."
+  (emagent-test-with-chat chat
+    (let* ((directory (make-temp-file "emagent-capture-" t))
+           (file (expand-file-name "capture.jsonl" directory))
+           (connection (emagent-test-chat-connection chat))
+           (view (emagent-test-chat-view chat)))
+      (unwind-protect
+          (with-current-buffer (emagent--view-buffer view)
+            (emagent-start-acp-capture file)
+            (emagent-test--prompt chat "Capture this")
+            (emagent-test--end-turn chat)
+            (cl-letf (((symbol-function 'write-region)
+                       (lambda (&rest _) (signal 'file-error '("Test write failure")))))
+              (emagent-acp-traffic--flush-on-timer (emagent--plist connection :emagent-traffic)))
+            (with-temp-buffer
+              (emagent-status-mode)
+              (setq emagent--status-view view)
+              (revert-buffer)
+              (should (string-search "ACP capture:  write failed" (buffer-string)))
+              (should (string-search "Test write failure" (buffer-string))))
+            (should-error (emagent-stop-acp-capture) :type 'user-error)
+            (should-not (emagent--plist connection :emagent-stop-traffic)))
         (delete-directory directory t)))))
 
 ;;;; Lifecycle hooks

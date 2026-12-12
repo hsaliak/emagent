@@ -138,7 +138,6 @@ prompts, responses and tool data."
                 capture)))
     (setf (emagent-acp-rpc-log-function rpc) log)
     (emagent--plist-put connection :emagent-traffic recorder)
-    (emagent--plist-put connection :emagent-traffic-error nil)
     (emagent--plist-put
      connection :emagent-stop-traffic
      (lambda (exiting)
@@ -146,18 +145,14 @@ prompts, responses and tool data."
          (setf (emagent-acp-rpc-log-function rpc) previous))
        (emagent--plist-put connection :emagent-stop-traffic nil)
        (if exiting
-           (run-at-time 0 nil #'emagent--finish-acp-capture connection recorder)
-         (emagent--finish-acp-capture connection recorder))))))
+           (run-at-time 0 nil #'emagent--finish-acp-capture recorder)
+         (emagent--finish-acp-capture recorder))))))
 
-(defun emagent--finish-acp-capture (connection recorder)
-  "Flush RECORDER and return its file, or store the error on CONNECTION."
-  (condition-case err
-      (progn
-        (emagent-acp-traffic-close recorder)
-        (emagent-acp-traffic-file recorder))
-    (file-error
-     (emagent--plist-put connection :emagent-traffic-error (error-message-string err))
-     nil)))
+(defun emagent--finish-acp-capture (recorder)
+  "Flush RECORDER and return its file if the write succeeded."
+  (ignore-error file-error
+    (emagent-acp-traffic-close recorder)
+    (emagent-acp-traffic-file recorder)))
 
 (defun emagent-stop-acp-capture ()
   "Stop capturing ACP traffic and flush the file."
@@ -170,19 +165,23 @@ prompts, responses and tool data."
       (emagent--refresh-status))
     (if file
         (message "ACP capture saved to %s" file)
-      (user-error "%s" (emagent--plist connection :emagent-traffic-error)))))
+      (user-error "ACP capture failed: %s"
+                  (error-message-string
+                   (emagent-acp-traffic-error (emagent--plist connection :emagent-traffic)))))))
 
 (defun emagent--insert-traffic-status (connection)
   "Insert ACP recording information and actions for CONNECTION."
-  (let ((recorder (emagent--plist connection :emagent-traffic))
-        (active (emagent--plist connection :emagent-stop-traffic)))
+  (let* ((recorder (emagent--plist connection :emagent-traffic))
+         (failure (and recorder (emagent-acp-traffic-error recorder)))
+         (active (emagent--plist connection :emagent-stop-traffic)))
     (insert (format "ACP capture:  %s\n"
-                    (cond ((and recorder (emagent-acp-traffic-full recorder)) "size limit reached")
+                    (cond (failure "write failed")
+                          ((and recorder (emagent-acp-traffic-full recorder)) "size limit reached")
                           (active "recording")
                           (recorder "stopped")
                           (t "off"))))
-    (when-let* ((error (emagent--plist connection :emagent-traffic-error)))
-      (insert (format "Capture error: %s\n" (emagent--one-line error))))
+    (when failure
+      (insert (format "Capture error: %s\n" (emagent--one-line (error-message-string failure)))))
     (when (emagent-acp-connection-live-p connection)
       (if active
           (insert-text-button "Stop ACP capture" 'follow-link t
@@ -200,10 +199,13 @@ prompts, responses and tool data."
 
 (defun emagent--open-traffic-file (recorder)
   "Visit RECORDER's JSONL file read-only."
-  (emagent-acp-traffic-flush recorder)
-  (let ((enable-local-variables nil)
+  (ignore-error file-error (emagent-acp-traffic-flush recorder))
+  (let ((file (emagent-acp-traffic-file recorder))
+        (enable-local-variables nil)
         (enable-local-eval nil))
-    (find-file-read-only (emagent-acp-traffic-file recorder))))
+    (unless (file-regular-p file)
+      (user-error "ACP capture file is unavailable: %s" file))
+    (find-file-read-only file)))
 
 (defvar-local emagent--traffic-recorder nil
   "Recorder shown in this ACP traffic buffer.")
@@ -248,7 +250,7 @@ and \\[revert-buffer] to refresh."
 
 (defun emagent--traffic-rows ()
   "Return the rows for the connection's recorded messages."
-  (emagent-acp-traffic-flush emagent--traffic-recorder)
+  (ignore-error file-error (emagent-acp-traffic-flush emagent--traffic-recorder))
   (mapcar
    (lambda (entry)
      (let* ((message (plist-get entry :msg))

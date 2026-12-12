@@ -4,7 +4,7 @@
 {"expect": {"method": "session/new"}}
 {"reply": {"result": {"sessionId": "$SID"}}}
 {"expect": {"method": "session/prompt"}}
-{"stderr": "agent shutting down"}
 {"send": {"method": "session/update", "params": {"sessionId": "$SID", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Done."}}}}}
 {"reply": {"result": {"stopReason": "end_turn", "token": "capture-test-secret"}}}
+{"stderr_raw": "agent shutting down"}
 {"exit": 0}

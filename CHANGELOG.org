@@ -9,6 +9,8 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
 - ~emagent-start-acp-capture~ and ~emagent-stop-acp-capture~ record live
   ACP traffic to a JSONL file you choose.  The status buffer can open the
   file or show a message list with JSON details.
+- Keep an agent's final stderr line when it exits without a newline.
+  Report capture write failures in status and when stopping a capture.
 
 * 2026-12-11
 
