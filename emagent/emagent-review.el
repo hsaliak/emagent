@@ -20,6 +20,9 @@
 ;;   After a turn the panes update in the background; they appear only
 ;;   when you ask.
 ;; - `emagent-export-org' (C-c C-e): the whole conversation as Org.
+;; - `emagent-handoff': the conversation as a briefing to another agent
+;;   of the same directory, in an existing chat or a new session.  You
+;;   write the instruction in an Org buffer, then send it with C-c C-c.
 ;;
 ;; The transcript and the export read the session model, not the chat
 ;; buffer.
@@ -303,6 +306,162 @@ Write feedback into the transcript, then send it with
       (org-mode)
       (goto-char (point-min)))
     (pop-to-buffer buffer)))
+
+;;;; Handoff
+
+(defconst emagent-handoff--preamble
+  "This session was handed over from %s, working in this directory:
+
+%s
+
+Take it over: read the transcript below, then do what the instruction
+asks.  If the instruction is empty, continue the work where the
+transcript stops.
+
+Tool calls, tool output and thoughts are not in the transcript, so the
+working tree may hold changes that it does not describe.  Check it, for
+example with `git status' and `git diff', before you rely on the
+transcript."
+  "The text before the instruction in a handoff buffer.
+The arguments are the name of the source agent and the directory.")
+
+(defvar-local emagent-handoff--target nil
+  "Where this handoff buffer goes: a chat view, or an agent name.
+An agent name means a new session of that agent.")
+
+(defun emagent-handoff-briefing (view)
+  "Return the Org text that hands the conversation of VIEW to another agent.
+The text is a preamble, an empty Instruction section for you to fill
+in, and the conversation as `emagent-export-org' shows it.  Tool
+calls, tool output and thoughts are not in it."
+  (let* ((session (emagent--session view))
+         (messages (or (emagent-review--messages session)
+                       (user-error "No messages yet")))
+         (agent (emagent-acp-connection-name (emagent--view-connection view)))
+         (title (emagent-acp-session-title session)))
+    (concat (format "#+TITLE: Handoff from %s\n\n"
+                    (emagent--one-line (if title (format "%s: %s" agent title) agent)))
+            (format emagent-handoff--preamble agent (emagent--view-directory view))
+            "\n\n* Instruction\n\n* Transcript\n"
+            (emagent-review--org messages 2))))
+
+(defun emagent-handoff--chats (source)
+  "Return the idle chats of the directory of SOURCE, except SOURCE."
+  (seq-filter (lambda (view)
+                (and (not (eq view source))
+                     (equal (emagent--view-directory view) (emagent--view-directory source))
+                     (when-let* ((session (emagent--view-session view)))
+                       (eq (emagent-acp-session-state session) 'idle))))
+              (emagent--all-views)))
+
+(defun emagent-handoff--targets (source)
+  "Return an alist (LABEL . TARGET) of the places to hand SOURCE off to.
+TARGET is a chat view, or the name of an agent for a new session in
+the directory of SOURCE."
+  (append (mapcar (lambda (view) (cons (buffer-name (emagent--view-buffer view)) view))
+                  (emagent-handoff--chats source))
+          (mapcar (lambda (agent) (cons (format "%s (new session)" (car agent)) (car agent)))
+                  emagent-agents)))
+
+(defun emagent-handoff--read-target (source)
+  "Ask where to hand SOURCE off to; return a chat view or an agent name."
+  (let ((targets (or (emagent-handoff--targets source)
+                     (user-error "No other chat and no agent to hand off to"))))
+    (cdr (assoc (completing-read
+                 "Hand off to: "
+                 (emagent--completion-table (mapcar #'car targets)
+                                            :category 'emagent-handoff-target)
+                 nil t)
+                targets))))
+
+(defvar-keymap emagent-handoff-mode-map
+  :doc "Keymap of `emagent-handoff-mode'."
+  "C-c C-c" #'emagent-handoff-send
+  "C-c C-k" #'emagent-handoff-cancel)
+
+(define-derived-mode emagent-handoff-mode org-mode "emagent-handoff"
+  "Major mode to write the instruction of a handoff to another agent.
+Type your instruction under the Instruction heading, change the
+transcript if you like, then send it with \\[emagent-handoff-send].
+
+\\{emagent-handoff-mode-map}")
+
+;;;###autoload
+(defun emagent-handoff (&optional view)
+  "Hand the conversation of VIEW over to another agent.
+VIEW defaults to this chat, or a chat that you choose.  Choose an idle
+chat in the same directory, or a new session of any agent in that
+directory.  Then write your instruction in the Org buffer and send it
+with \\<emagent-handoff-mode-map>\\[emagent-handoff-send].  The
+buffer holds a preamble and the user and agent messages, not the tool
+calls."
+  (interactive)
+  (let* ((view (or view (emagent-read-view "Hand off chat: ")))
+         (briefing (emagent-handoff-briefing view))
+         (target (emagent-handoff--read-target view))
+         (buffer (generate-new-buffer (emagent-review--name "handoff" view))))
+    (with-current-buffer buffer
+      (insert briefing)
+      (emagent-handoff-mode)
+      (setq emagent-handoff--target target
+            default-directory (file-name-as-directory (emagent--view-directory view)))
+      (goto-char (point-min))
+      (search-forward "\n* Instruction\n")
+      (set-buffer-modified-p nil))
+    (pop-to-buffer buffer)
+    (message "Write your instruction, then C-c C-c to send, C-c C-k to cancel")))
+
+(defvar-local emagent-handoff--pending nil
+  "The new chat that waits to receive this handoff, or nil.")
+
+(defun emagent-handoff--deliver (view buffer)
+  "Send the text of the handoff BUFFER to the chat VIEW, then kill BUFFER.
+The text is not added to the prompt history: it is a whole conversation."
+  (emagent-send-text view (string-trim (with-current-buffer buffer
+                                         (buffer-substring-no-properties (point-min) (point-max))))
+                     t)
+  (kill-buffer buffer))
+
+(defun emagent-handoff--start-new (agent buffer)
+  "Start a new session of AGENT that receives the handoff BUFFER; show it.
+BUFFER is read when the session is ready, so edits meanwhile count.
+Nothing is sent when BUFFER was killed.  On an error, the new chat
+says so and BUFFER stays."
+  (when-let* ((pending emagent-handoff--pending)
+              ((buffer-live-p (emagent--view-buffer pending)))
+              ((null (emagent--view-session pending))))
+    (user-error "Still waiting for %s; kill that chat to try again"
+                (buffer-name (emagent--view-buffer pending))))
+  (let ((view (emagent-start
+               agent default-directory
+               :on-session
+               (lambda (view)
+                 (when (buffer-live-p buffer)
+                   (condition-case err
+                       (emagent-handoff--deliver view buffer)
+                     (error (emagent--note
+                             view (format "Handoff failed: %s" (error-message-string err))))))))))
+    (setq emagent-handoff--pending view)
+    (pop-to-buffer (emagent--view-buffer view))))
+
+(defun emagent-handoff-send ()
+  "Send this handoff to its chat, or to a new session, and show the chat.
+This buffer is killed after the prompt is sent.  When the chat is busy,
+or the new session fails, the buffer stays with your text.  Killing
+the buffer while a new session starts cancels the handoff."
+  (interactive)
+  (let ((target emagent-handoff--target))
+    (if (stringp target)
+        (emagent-handoff--start-new target (current-buffer))
+      (unless (buffer-live-p (emagent--view-buffer target))
+        (user-error "The chat is gone; C-c C-k cancels"))
+      (emagent-handoff--deliver target (current-buffer))
+      (pop-to-buffer (emagent--view-buffer target)))))
+
+(defun emagent-handoff-cancel ()
+  "Throw this handoff away."
+  (interactive)
+  (kill-buffer (current-buffer)))
 
 ;;;; Side panes
 

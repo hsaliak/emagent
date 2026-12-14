@@ -2,6 +2,22 @@
 
 Notable changes to ~emagent~ and ~emagent-acp-client~.
 
+* 2026-12-14
+
+- Add ~emagent-handoff~ (=h= in the chat menu and in ~emagent-command-map~)
+  to hand a conversation over to another agent in the same directory.
+  Choose an idle chat of the directory, or a new session of any agent in
+  the registry.  An Org buffer opens with a preamble, an Instruction
+  heading for what you want the new agent to do, and the conversation as
+  ~emagent-export-org~ shows it.  Tool calls, tool output and thoughts
+  are left out.  =C-c C-c= sends it as one prompt, and for a new session
+  it waits until the session is ready and sends what the buffer holds
+  then, so edits made meanwhile count.  =C-c C-k=, or killing the buffer,
+  discards it, also while a new session starts, and a second =C-c C-c=
+  is refused until that chat has a session.  The buffer stays when the
+  target is busy or the session fails to start.  The prompt is not added
+  to the prompt history.
+
 * 2026-12-13
 
 - Prefer cached npm packages when starting the default Claude and Codex
