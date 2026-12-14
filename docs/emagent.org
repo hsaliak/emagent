@@ -327,6 +327,23 @@ show: =diff=, =transcript= and =vc=.
 
 =C-c C-e= exports the whole conversation to a new Org buffer.
 
+=M-x emagent-handoff= (=h= in the chat menu and in
+~emagent-command-map~) hands the conversation over to another agent in
+the same directory.  Choose an idle chat of that directory, or a new
+session of any agent in ~emagent-agents~.  An Org buffer opens with a
+preamble, an Instruction heading under which point is placed, and the
+user and agent messages as =C-c C-e= shows them.  Tool calls, tool
+output and thoughts are not included, and the preamble says so.  Write
+what the new agent should do, and edit the transcript if you like.
+=C-c C-c= sends the buffer as one prompt and shows the target chat.
+A new session gets the prompt when it is ready, with the text that the
+buffer holds then, so edits made meanwhile are sent.  =C-c C-k=, or
+killing the buffer, discards the handoff, also while a new session
+starts, and a second =C-c C-c= is refused until that chat has a session.
+The prompt is not added to the prompt history.  The chat that you handed over is not changed.  When the target
+is busy, was killed, or the new session fails to start, the buffer stays
+with your text.
+
 * Refine and region chat
 :PROPERTIES:
 :DESCRIPTION: Rewrite text, or ask about it, in a short session.
@@ -412,6 +429,7 @@ It has no key by default; bind it yourself:
 | =b=   | ~emagent-send-buffer~      |
 | =d=   | ~emagent-diff-review~      |
 | =w=   | ~emagent-show-side-panes~  |
+| =h=   | ~emagent-handoff~          |
 
 =M-x emagent-send-buffer= sends the current buffer's accessible text to
 an existing chat.  Narrow the buffer first to send just a subtree or

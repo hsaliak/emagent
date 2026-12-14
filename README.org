@@ -4,7 +4,8 @@ emagent lets you chat with coding agents in Emacs Org buffers. It uses
 [[https://agentclientprotocol.com][Agent Client Protocol]] (ACP) v1 and
 has been tested with Claude, Codex, and Antigravity. Replies stream as
 Org, with foldable tool calls and permission requests you can answer
-from Emacs.
+from Emacs.  You can also hand a conversation over to another agent in
+the same project in one step, with your own instruction.
 
 Follow the [[file:TUTORIAL.org][tutorial]] for a first chat, or use the
 [[file:docs/emagent.org][user manual]] to look up commands and settings.
@@ -148,6 +149,7 @@ roots.
 | ~M-x emagent-attach-region~ | Attach the region to the next prompt of a chat. |
 | ~M-x emagent-attach-file~ | Attach a file to the next prompt of a chat. |
 | ~M-x emagent-send-buffer~ | Send the current buffer, or its narrowed portion, as a prompt to a chat. |
+| ~M-x emagent-handoff~ | Hand the conversation over to another agent in the same project: an open chat, or a new session. Write your instruction in the Org buffer that opens, then ~C-c C-c~. It is also ~h~ in the chat menu (~C-c C-g~). |
 
 Keys in the chat buffer:
 

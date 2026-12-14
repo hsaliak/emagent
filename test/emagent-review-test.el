@@ -228,6 +228,224 @@ Tool calls and thoughts are left out; Markdown is converted."
                      (buffer-string))))
         (kill-buffer buffer)))))
 
+;;;; Handoff
+
+;; A handoff is a plain text block, which every agent must accept, so
+;; there is no capability-absent path to test.
+
+(defmacro emagent-review-test-with-handoff-chats (vars &rest body)
+  "Bind the chats in VARS around BODY, all in one directory.
+`emagent--all-views' lists them in the order of VARS, and
+`emagent-agents' has the agents A and B."
+  (declare (indent 1))
+  (let ((form `(let ((emagent-agents '(("A" :command ("a")) ("B" :command ("b"))))
+                     (emagent--connections nil))
+                 (cl-letf (((symbol-function 'emagent--all-views)
+                            (lambda () (list ,@(mapcar (lambda (v) `(emagent-test-chat-view ,v))
+                                                       vars)))))
+                   ,@body))))
+    (dolist (var (reverse vars) form)
+      (setq form `(emagent-review-test-with-chat ,var ,form)))))
+
+(defun emagent-review-test--start-handoff (source label)
+  "Run `emagent-handoff' for the chat SOURCE, choosing LABEL; return its buffer."
+  (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) label)))
+    (save-window-excursion
+      (emagent-handoff (emagent-test-chat-view source))
+      (current-buffer))))
+
+(defun emagent-review-test--send-new (source target label &optional text)
+  "Hand SOURCE off to the new session LABEL, with TARGET as the new chat.
+`emagent-start' is stubbed to return the view of TARGET without
+calling `:on-session'.  Insert TEXT as the instruction first.  Return
+\(BUFFER . CALL), CALL being (AGENT DIRECTORY ON-SESSION)."
+  (let ((buffer (emagent-review-test--start-handoff source label))
+        (call nil))
+    (cl-letf (((symbol-function 'emagent-start)
+               (lambda (agent directory &rest args)
+                 (setq call (list agent directory (plist-get args :on-session)))
+                 (emagent-test-chat-view target))))
+      (with-current-buffer buffer
+        (when text (insert text))
+        (save-window-excursion (emagent-handoff-send))))
+    (cons buffer call)))
+
+(defun emagent-review-test--prompt-count (chat)
+  "Return how many session/prompt requests CHAT has sent."
+  (seq-count (lambda (message) (equal (plist-get message :method) "session/prompt"))
+             (emagent-test-wire-messages (emagent-test-chat-wire chat))))
+
+(defun emagent-review-test--buffer-name (chat)
+  "Return the buffer name of CHAT."
+  (buffer-name (emagent--view-buffer (emagent-test-chat-view chat))))
+
+(ert-deftest emagent-handoff-briefing-has-conversation-without-tools ()
+  "The briefing has a preamble, an empty instruction and the messages only."
+  (emagent-review-test-with-chat chat
+    (emagent-test--prompt chat "question")
+    (emagent-test--say chat "hmm\n" "agent_thought_chunk")
+    (emagent-test--update chat :sessionUpdate "tool_call" :toolCallId "t" :title "ls"
+                          :status "completed"
+                          :content (vector (list :type "content"
+                                                 :content (list :type "text" :text "TOOLOUTPUT"))))
+    (emagent-test--say chat "# Heading\nanswer\n")
+    (emagent-test--end-turn chat)
+    (let ((text (emagent-handoff-briefing (emagent-test-chat-view chat))))
+      (should (string-prefix-p "#+TITLE: Handoff from fake\n\nThis session was handed over from fake, working in this directory:\n\n"
+                               text))
+      (should (string-search (concat "\n\n" (emagent--view-directory (emagent-test-chat-view chat))
+                                     "\n\nTake it over")
+                             text))
+      (should (string-search "Tool calls, tool output and thoughts are not in the transcript" text))
+      (should (string-suffix-p "\n\n* Instruction\n\n* Transcript\n** You\nquestion\n** Assistant\n*** Heading\nanswer\n"
+                               text))
+      (should-not (string-search "TOOLOUTPUT" text))
+      (should-not (string-search "hmm" text)))))
+
+(ert-deftest emagent-handoff-without-messages-fails-before-asking ()
+  "A chat with no messages is an error, and nothing is asked."
+  (emagent-review-test-with-chat chat
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (&rest _) (ert-fail "Asked for a target"))))
+      (should-error (emagent-handoff (emagent-test-chat-view chat)) :type 'user-error))))
+
+(ert-deftest emagent-handoff-offers-idle-chats-of-the-directory-and-every-agent ()
+  "Targets: idle chats in the directory, not the source, then new sessions."
+  (emagent-review-test-with-handoff-chats (source same busy elsewhere)
+    (setf (emagent--view-directory (emagent-test-chat-view elsewhere)) "/elsewhere")
+    (emagent-test--prompt busy "working")
+    (should (equal (mapcar #'car (emagent-handoff--targets (emagent-test-chat-view source)))
+                   (list (emagent-review-test--buffer-name same)
+                         "A (new session)" "B (new session)")))))
+
+(ert-deftest emagent-handoff-without-targets-is-an-error ()
+  "With no other chat and no agent there is nowhere to go."
+  (emagent-review-test-with-handoff-chats (source)
+    (let ((emagent-agents nil))
+      (emagent-review-test--turn source "question" "answer\n")
+      (should-error (emagent-handoff (emagent-test-chat-view source)) :type 'user-error))))
+
+(ert-deftest emagent-handoff-sends-to-an-existing-chat ()
+  "The edited briefing goes to the chat as one prompt; the source is unchanged."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (let* ((source-request (emagent-test-wire-last (emagent-test-chat-wire source)))
+           (buffer (emagent-review-test--start-handoff
+                    source (emagent-review-test--buffer-name target)))
+           (shown nil))
+      (with-current-buffer buffer
+        (should (derived-mode-p 'emagent-handoff-mode))
+        (should (looking-at-p "\n\\* Transcript"))
+        (insert "Please review the diff.")
+        (save-window-excursion
+          (emagent-handoff-send)
+          (setq shown (current-buffer))))
+      (should-not (buffer-live-p buffer))
+      (let ((text (emagent-review-test--last-text target)))
+        (should (string-search "* Instruction\nPlease review the diff.\n* Transcript\n** You\nquestion\n" text))
+        (should (string-prefix-p "#+TITLE: Handoff from fake" text)))
+      (should (eq shown (emagent--view-buffer (emagent-test-chat-view target))))
+      (should (equal source-request (emagent-test-wire-last (emagent-test-chat-wire source))))
+      (should (eq 'idle (emagent-acp-session-state (emagent-test-chat-session source))))
+      ;; Only the prompt that you typed is in the history, not a conversation.
+      (should-not (seq-find (lambda (entry) (string-search "Handoff" entry)) emagent-history)))))
+
+(ert-deftest emagent-handoff-to-a-busy-chat-keeps-the-buffer ()
+  "A chat that became busy refuses the handoff, and the text stays."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (let ((buffer (emagent-review-test--start-handoff
+                   source (emagent-review-test--buffer-name target))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (insert "Review it.")
+            (emagent-test--prompt target "now busy")
+            (should-error (emagent-handoff-send) :type 'user-error)
+            (should (buffer-live-p buffer))
+            (should (string-search "Review it." (buffer-string))))
+        (kill-buffer buffer)))))
+
+(ert-deftest emagent-handoff-to-a-new-session-sends-when-ready ()
+  "A new session gets the prompt when it is ready, in the source directory."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (pcase-let* ((`(,buffer . ,call)
+                  (emagent-review-test--send-new source target "B (new session)" "Continue.")))
+      (should (equal "B" (nth 0 call)))
+      (should (file-equal-p (emagent--view-directory (emagent-test-chat-view source))
+                            (nth 1 call)))
+      ;; Not sent, and the text is kept, until the session is ready.
+      (should (buffer-live-p buffer))
+      (should (= 0 (emagent-review-test--prompt-count target)))
+      (funcall (nth 2 call) (emagent-test-chat-view target))
+      (should-not (buffer-live-p buffer))
+      (should (string-search "* Instruction\nContinue.\n* Transcript\n"
+                             (emagent-review-test--last-text target))))))
+
+(ert-deftest emagent-handoff-new-session-sends-late-edits-once ()
+  "Edits made while the session starts are sent; a second send is refused."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (pcase-let* ((`(,buffer . ,call) (emagent-review-test--send-new source target "B (new session)"))
+                 (view (emagent-test-chat-view target))
+                 (session (emagent--view-session view)))
+      (with-current-buffer buffer
+        ;; The stub chat has a session already; make it look not ready.
+        (setf (emagent--view-session view) nil)
+        (should-error (emagent-handoff-send) :type 'user-error)
+        (setf (emagent--view-session view) session)
+        (insert "Late edit."))
+      (funcall (nth 2 call) view)
+      (should (string-search "Late edit." (emagent-review-test--last-text target)))
+      (should (= 1 (emagent-review-test--prompt-count target)))
+      (should-not (buffer-live-p buffer)))))
+
+(ert-deftest emagent-handoff-new-session-cancel-sends-nothing ()
+  "Killing the handoff buffer while the session starts cancels the handoff."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (pcase-let* ((`(,buffer . ,call) (emagent-review-test--send-new source target "B (new session)")))
+      (with-current-buffer buffer (emagent-handoff-cancel))
+      (funcall (nth 2 call) (emagent-test-chat-view target))
+      (should (= 0 (emagent-review-test--prompt-count target))))))
+
+(ert-deftest emagent-handoff-new-session-send-error-is-noted-and-kept ()
+  "When the new chat cannot take the prompt, the chat says so and the text stays."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (pcase-let* ((`(,buffer . ,call) (emagent-review-test--send-new source target "A (new session)")))
+      (unwind-protect
+          (progn
+            (emagent-test--prompt target "busy")
+            (funcall (nth 2 call) (emagent-test-chat-view target))
+            (emagent-test--render target)
+            (should (buffer-live-p buffer))
+            (should (string-search "Handoff failed" (emagent-test--body target))))
+        (kill-buffer buffer)))))
+
+(ert-deftest emagent-handoff-to-a-killed-chat-keeps-the-buffer ()
+  "A chat that was killed while you wrote refuses the handoff, and the text stays."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (let ((buffer (emagent-review-test--start-handoff
+                   source (emagent-review-test--buffer-name target))))
+      (unwind-protect
+          (with-current-buffer buffer
+            (emagent-test--kill target)
+            (should-error (emagent-handoff-send) :type 'user-error)
+            (should (buffer-live-p buffer)))
+        (kill-buffer buffer)))))
+
+(ert-deftest emagent-handoff-cancel-kills-the-buffer ()
+  "Cancel throws the handoff away without sending."
+  (emagent-review-test-with-handoff-chats (source target)
+    (emagent-review-test--turn source "question" "answer\n")
+    (let ((buffer (emagent-review-test--start-handoff
+                   source (emagent-review-test--buffer-name target))))
+      (with-current-buffer buffer (emagent-handoff-cancel))
+      (should-not (buffer-live-p buffer))
+      (should (= 0 (emagent-review-test--prompt-count target))))))
+
 ;;;; Sending buffers
 
 (ert-deftest emagent-send-buffer-preserves-accessible-text ()

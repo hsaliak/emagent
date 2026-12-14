@@ -1770,6 +1770,7 @@ shows the sessions."
 (autoload 'emagent-transcript-review "emagent-review" nil t)
 (autoload 'emagent-show-side-panes "emagent-review" nil t)
 (autoload 'emagent-export-org "emagent-review" nil t)
+(autoload 'emagent-handoff "emagent-review" nil t)
 (autoload 'emagent-review-after-turn "emagent-review")
 (autoload 'emagent-status "emagent-status" nil t)
 (autoload 'emagent-start-acp-capture "emagent-status" nil t)
@@ -2579,8 +2580,9 @@ embedded context, otherwise link files and quote regions."
       (setq fence (concat fence "`")))
     (concat fence "\n" (string-trim-right text "\n") "\n" fence)))
 
-(defun emagent-send-text (view text)
-  "Send the prompt TEXT and the attachments of VIEW to its session."
+(defun emagent-send-text (view text &optional no-history)
+  "Send the prompt TEXT and the attachments of VIEW to its session.
+Unless NO-HISTORY, add TEXT to the prompt history."
   (let* ((session (emagent--session view))
          (connection (emagent-acp-session-connection session))
          (blocks (cons (emagent-acp-text-block text)
@@ -2594,7 +2596,7 @@ embedded context, otherwise link files and quote regions."
      :on-error (lambda (_session err)
                  (emagent--note view (format "Error: %s" (emagent--error-text err)))))
     (setf (emagent--view-attachments view) nil)
-    (emagent--history-add text)
+    (unless no-history (emagent--history-add text))
     ;; Now, not from a timer: the reply comes through the filter and a
     ;; timer, so the start always precedes `emagent-turn-end-functions'.
     (emagent--run-view-hook 'emagent-turn-start-functions view text)))
@@ -2933,7 +2935,8 @@ It has no default binding.  Bind it to a key of your choice:
   "f" #'emagent-attach-file
   "b" #'emagent-send-buffer
   "d" #'emagent-diff-review
-  "w" #'emagent-show-side-panes)
+  "w" #'emagent-show-side-panes
+  "h" #'emagent-handoff)
 
 (autoload 'emagent-refine "emagent-refine" nil t)
 (autoload 'emagent-region "emagent-refine" nil t)

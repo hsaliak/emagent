@@ -213,10 +213,45 @@ other without copying and pasting:
 - *Hand off the latest turn.* Press ~C-c C-v~ to open the latest turn
   as Org, write your notes inline, and press ~C-u C-c C-c~ to send it
   to another chat.
-- *Hand off a full conversation or Org notes.* Press ~C-c C-e~ to
-  export the conversation to an Org buffer (or open any Org buffer and
-  narrow it with ~C-x n s~), then run ~M-x emagent-send-buffer~
+- *Hand off the whole session.* To move a session to another agent
+  with your own instruction, use ~M-x emagent-handoff~. The next
+  section walks through it.
+- *Hand off Org notes.* Open any Org buffer, narrow it with ~C-x n s~
+  if you want only a part, then run ~M-x emagent-send-buffer~
   (~C-c a b~) and pick the destination chat.
+
+** Hand a session over to another agent
+
+Sometimes you start with one agent and want another to take over. For
+example, Antigravity wrote the first version and you want Claude to
+continue. Handing a session over sends the conversation and your
+instruction to the other agent in one step. Both agents have to work in
+the same directory, so it only offers targets in the project of the
+chat.
+
+1. In the chat to hand over, press ~C-c C-g~ to open the chat menu and
+   press ~h~. You can also run ~M-x emagent-handoff~, or ~C-c a h~ if
+   you bound ~emagent-command-map~.
+2. Choose where it goes. The list has the idle chats of this project,
+   and every agent as “(new session)”. Pick a chat to continue there,
+   or an agent to start a fresh session.
+3. An Org buffer opens. It begins with a note that tells the new agent
+   it takes over, then an *Instruction* heading with your cursor under
+   it, then the conversation. Write what you want, such as “Continue
+   with step 3 and run the tests.” Delete anything in the transcript
+   that you don’t want to pass on.
+4. Press ~C-c C-c~. The buffer goes to the other agent as one prompt,
+   and its chat comes up. A new session gets the prompt as soon as it
+   is ready, with whatever the buffer holds by then. ~C-c C-k~ throws
+   the buffer away, even while a new session is starting.
+
+The chat you handed over stays open and unchanged. The other agent sees
+your messages and the agent’s answers, but not tool calls, tool output
+or thoughts. The note at the top says so, and asks it to check the
+working tree, for example with ~git status~ and ~git diff~, before it
+trusts the transcript. If the other chat is busy, or the new session
+fails to start, the buffer stays so that you don’t lose your
+instruction.
 
 ** Keep the agents out of each other’s way
 

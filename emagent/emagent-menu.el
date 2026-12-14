@@ -154,7 +154,8 @@ makes the buffer of its caller current, as the Transient manual says."
     ("d" "Diff of the changes" emagent-diff-review)
     ("v" "Transcript" emagent-transcript-review)
     ("w" "Side panes" emagent-show-side-panes)
-    ("e" "Export as Org" emagent-export-org)]
+    ("e" "Export as Org" emagent-export-org)
+    ("h" "Hand off to another agent…" emagent-handoff)]
    ["View"
     ("t" "Fold tool calls" emagent-fold-tool-calls :transient t)
     ("T" "Unfold tool calls" emagent-unfold-tool-calls :transient t)
