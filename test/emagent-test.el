@@ -35,6 +35,93 @@
       (search-forward "Some")
       (should (eq (get-text-property (point) 'emagent-role) 'agent)))))
 
+(ert-deftest emagent-echo-of-prompt-is-dropped ()
+  "An agent that echoes our prompt back does not add a second You block."
+  (cl-letf (((symbol-function 'emagent-agent)
+             (lambda (name) (and (equal name "fake") (list :echoes-prompt t)))))
+    (emagent-test-with-chat chat
+      (emagent-test--prompt chat "hi there")
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :content (list :type "text" :text "hi "))
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :content (list :type "text" :text "there"))
+      (emagent-test--render chat)
+      (should (equal (emagent-test--body chat) "* You\nhi there\n")))))
+
+(ert-deftest emagent-echo-filter-shows-another-clients-message ()
+  "A different user message during the turn is shown, with held chunks."
+  (cl-letf (((symbol-function 'emagent-agent)
+             (lambda (name) (and (equal name "fake") (list :echoes-prompt t)))))
+    (emagent-test-with-chat chat
+      (emagent-test--prompt chat "hi there")
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :content (list :type "text" :text "hi "))
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :content (list :type "text" :text "from another client"))
+      (emagent-test--render chat)
+      (should (string-search "* You\nhi from another client"
+                             (emagent-test--body chat))))))
+
+(ert-deftest emagent-echo-filter-shows-a-message-after-the-turn ()
+  "A user message after the turn is shown even if it matches the prompt."
+  (cl-letf (((symbol-function 'emagent-agent)
+             (lambda (name) (and (equal name "fake") (list :echoes-prompt t)))))
+    (emagent-test-with-chat chat
+      (emagent-test--prompt chat "hi there")
+      (emagent-test--end-turn chat)
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :content (list :type "text" :text "hi there"))
+      (emagent-test--render chat)
+      (should (string-suffix-p "* You\nhi there" (emagent-test--body chat)))
+      (with-current-buffer (emagent--view-buffer (emagent-test-chat-view chat))
+        (goto-char (point-min))
+        (should (= (how-many "^\\* You") 2))))))
+
+(ert-deftest emagent-echo-filter-is-off-by-default ()
+  "Without `:echoes-prompt', the same user chunk is shown."
+  (emagent-test-with-chat chat
+    (emagent-test--prompt chat "hi there")
+    (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                          :content (list :type "text" :text "hi there"))
+    (emagent-test--render chat)
+    (should (equal (emagent-test--body chat) "* You\nhi there\n* You\nhi there"))))
+
+(ert-deftest emagent-echo-filter-second-chat-shows-the-prompt-once ()
+  "A second chat on the session does not show the echoed prompt again."
+  (cl-letf (((symbol-function 'emagent-agent)
+             (lambda (name) (and (equal name "fake") (list :echoes-prompt t)))))
+    (emagent-test-with-chat chat
+      (emagent-test--prompt chat "hi there")
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :content (list :type "text" :text "hi there"))
+      (emagent-test--render chat)
+      (let* ((connection (emagent-test-chat-connection chat))
+             (session (emagent-test-chat-session chat))
+             (view (emagent--make-view connection temporary-file-directory)))
+        (unwind-protect
+            (progn
+              (emagent--attach view session)
+              (emagent--render view t)
+              (with-current-buffer (emagent--view-buffer view)
+                (goto-char (point-min))
+                (should (= (how-many "^\\* You") 1))
+                (should (string-search "hi there" (emagent-test--text)))))
+          (when (buffer-live-p (emagent--view-buffer view))
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+              (kill-buffer (emagent--view-buffer view)))))))))
+
+(ert-deftest emagent-echo-filter-keeps-a-message-with-id ()
+  "A chunk with a `messageId' is not held, even while the prompt runs."
+  (cl-letf (((symbol-function 'emagent-agent)
+             (lambda (name) (and (equal name "fake") (list :echoes-prompt t)))))
+    (emagent-test-with-chat chat
+      (emagent-test--prompt chat "hi there")
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :messageId "m2"
+                            :content (list :type "text" :text "hi there"))
+      (emagent-test--render chat)
+      (should (equal (emagent-test--body chat) "* You\nhi there\n* You\nhi there")))))
+
 (ert-deftest emagent-text-is-line-buffered ()
   "An incomplete line is not shown until its newline or the flush delay."
   (emagent-test-with-chat chat

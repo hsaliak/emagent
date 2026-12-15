@@ -14,6 +14,12 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   chat leaves an idle session (~emagent-herdr-close-on-detach~), or when
   a busy session ends.  Load it with ~(emagent-herdr-mode 1)~; nothing in
   ~emagent~ itself requires herdr.
+- Do not show a prompt twice when the agent echoes it back as
+  ~user_message_chunk~, as Grok does while another client shows the same
+  session.  The agent entry opts in with ~:echoes-prompt~; the chat UI
+  holds only matching chunks without a ~messageId~ while the prompt runs.
+  A dropped echo is marked on the session, so a second chat, export,
+  handoff, refine and resend skip the duplicate prompt.
 
 * 2026-12-14
 
