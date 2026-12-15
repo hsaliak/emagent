@@ -113,9 +113,10 @@ Text:
     (catch 'done
       (dolist (entry (reverse (emagent-acp-session-transcript session)))
         (when (emagent-acp-message-p entry)
-          (pcase (emagent-acp-message-role entry)
-            ('user (throw 'done nil))
-            ('agent (push (emagent-acp-message-text entry) parts))))))
+          (unless (emagent--echoed-message-p session entry)
+            (pcase (emagent-acp-message-role entry)
+              ('user (throw 'done nil))
+              ('agent (push (emagent-acp-message-text entry) parts)))))))
     (apply #'concat parts)))
 
 (defun emagent-refine--match-newline (original output)

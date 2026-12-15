@@ -84,6 +84,17 @@ does not show.
 
 ** Known losses that we accept
 
+- *Grok echoes our own prompt back as ~user_message_chunk~.* When another
+  client shows the same leader session, Grok sends the prompt this client
+  just sent again as a ~session/update~ with ~user_message_chunk~ and no
+  ~messageId~, and the chat would show two "You" blocks.  An agent entry
+  that sets ~:echoes-prompt~ (Grok does) makes the chat UI hold such a
+  chunk while our prompt runs: only a chunk with no ~messageId~ whose
+  text is a prefix of the prompt is held; a different chunk shows the
+  held ones too, and a full match drops the echo.  The client library
+  stays strict.  ACP v2 user messages carry a ~messageId~, so this filter
+  goes away when we support v2.
+
 - *Codex command output is not shown.* The agent still sees the output,
   and its reply text usually summarizes it. The tool entry shows the
   title, the command (from ~title~), and the status. We checked this with

@@ -226,11 +226,13 @@ Thoughts and tool calls are left out."
       (cl-loop for tail on entries
                for entry = (car tail)
                when (and (emagent-acp-message-p entry)
-                         (eq (emagent-acp-message-role entry) 'user))
+                         (eq (emagent-acp-message-role entry) 'user)
+                         (not (emagent--echoed-message-p session entry)))
                do (setq start tail)))
     (cl-loop for entry in start
              when (and (emagent-acp-message-p entry)
-                       (memq (emagent-acp-message-role entry) '(user agent)))
+                       (memq (emagent-acp-message-role entry) '(user agent))
+                       (not (emagent--echoed-message-p session entry)))
              collect (cons (emagent-acp-message-role entry)
                            (emagent-acp-message-text entry)))))
 
