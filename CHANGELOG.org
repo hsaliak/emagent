@@ -2,6 +2,12 @@
 
 Notable changes to ~emagent~ and ~emagent-acp-client~.
 
+* 2026-12-15
+
+- Terminal names ~emagent-herdr~ starts now take the end of the session
+  id instead of its start, so date-prefixed ids that share a prefix do
+  not all get the same terminal name.
+
 * 2026-12-14
 
 - A chat now creates its session when the first prompt is sent, not
