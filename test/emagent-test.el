@@ -1297,20 +1297,25 @@ except the spinner, which never runs."
       (should-not calls))))
 
 (ert-deftest emagent-session-created-functions ()
-  "Attaching a session calls the hook from a timer, with the view."
+  "Attaching a session calls the hook from a timer, with the view and session."
   (let* ((calls nil)
-         (emagent-session-created-functions (list (lambda (view) (push view calls)))))
+         (emagent-session-created-functions
+          (list (lambda (view session) (push (list view session) calls)))))
     (emagent-test--with-timer-queue
      (emagent-test-with-chat chat
        (should-not calls)
        (emagent-test--flush)
-       (should (equal calls (list (emagent-test-chat-view chat))))))))
+       (should (equal calls
+                      (list (list (emagent-test-chat-view chat)
+                                  (emagent-test-chat-session chat)))))))))
 
 (ert-deftest emagent-session-created-functions-skip-detached ()
   "A chat that is killed before the timer runs gets no created call."
   (let* ((created nil) (closed nil)
-         (emagent-session-created-functions (list (lambda (view) (push view created))))
-         (emagent-session-closed-functions (list (lambda (view) (push view closed)))))
+         (emagent-session-created-functions
+          (list (lambda (view _session) (push view created))))
+         (emagent-session-closed-functions
+          (list (lambda (view _session _last) (push view closed)))))
     (emagent-test--with-timer-queue
      (emagent-test-with-chat chat
        (let ((kill-buffer-query-functions nil))
@@ -1323,13 +1328,16 @@ except the spinner, which never runs."
   "Killing the chat buffer calls the hook once, before the buffer is gone."
   (let* ((calls nil)
          (emagent-session-closed-functions
-          (list (lambda (view) (push (cons view (buffer-live-p (current-buffer))) calls)))))
+          (list (lambda (view session last)
+                  (push (list view (buffer-live-p (current-buffer)) session last)
+                        calls)))))
     (emagent-test-with-chat chat
       (let ((view (emagent-test-chat-view chat))
+            (session (emagent-test-chat-session chat))
             (kill-buffer-query-functions nil))
         (kill-buffer (emagent--view-buffer view))
         (emagent--detach view)
-        (should (equal calls (list (cons view t))))))))
+        (should (equal calls (list (list view t session t))))))))
 
 (ert-deftest emagent-mode-hook-runs ()
   "`emagent-mode-hook' runs in the chat buffer."

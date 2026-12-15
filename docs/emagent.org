@@ -471,11 +471,11 @@ buffer.
 | Hook                                   | Arguments     | Runs                                                           |
 |----------------------------------------+---------------+----------------------------------------------------------------|
 | ~emagent-mode-hook~                    | none          | When a chat buffer is created.                                 |
-| ~emagent-session-created-functions~    | =VIEW=        | After a new, loaded or resumed session is attached.            |
+| ~emagent-session-created-functions~    | =VIEW SESSION=        | After a new, loaded or resumed session is attached.            |
 | ~emagent-turn-start-functions~         | =VIEW TEXT=   | Right after a prompt is sent.                                  |
 | ~emagent-permission-request-functions~ | =VIEW PARAMS= | When a request waits for your answer.                          |
 | ~emagent-turn-end-functions~           | =VIEW REASON= | After a turn ends and is shown.  =REASON= is the stop reason.  |
-| ~emagent-session-closed-functions~     | =VIEW=        | When the chat buffer is killed, before its session is closed. |
+| ~emagent-session-closed-functions~     | =VIEW SESSION LAST=   | When the chat buffer is killed, before its session is closed. =LAST= is non-nil when no other chat shows the session. |
 
 Details:
 

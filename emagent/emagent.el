@@ -128,7 +128,7 @@ Requests that the policy answers do not call them."
   :group 'emagent)
 
 (defcustom emagent-session-created-functions nil
-  "Functions called with the view when a session is attached to it.
+  "Functions called with VIEW and SESSION when a session is attached.
 This covers new, loaded and resumed sessions.  They run from a
 timer with the chat buffer current, and not when the chat was
 detached first, so each call pairs with a later
@@ -137,9 +137,10 @@ detached first, so each call pairs with a later
   :group 'emagent)
 
 (defcustom emagent-session-closed-functions nil
-  "Functions called with the view when its chat buffer stops showing a session.
+  "Functions called with VIEW, SESSION and LAST when a chat stops showing it.
 They run while the chat buffer is being killed, with it current,
-before the session is closed."
+before the session is closed.  LAST is non-nil when no other live
+chat shows SESSION, so the session is about to close."
   :type 'hook
   :group 'emagent)
 
@@ -2015,7 +2016,7 @@ NAME is the buffer name; the default names the agent and directory."
 (defun emagent--notify-created (view session)
   "Run `emagent-session-created-functions' for VIEW if SESSION is still attached."
   (when (eq (emagent--view-session view) session)
-    (emagent--run-view-hook 'emagent-session-created-functions view)))
+    (emagent--run-view-hook 'emagent-session-created-functions view session)))
 
 (defcustom emagent-delete-empty-session t
   "Non-nil deletes a never-used session when its last chat buffer dies.
@@ -2049,8 +2050,10 @@ deletes it when it is empty (`emagent--empty-session-p')."
   (when-let* ((timer (emagent--view-spinner view)))
     (cancel-timer timer)
     (setf (emagent--view-spinner view) nil))
-  (when (emagent--view-session view)
-    (emagent--run-view-hook 'emagent-session-closed-functions view))
+  (when-let* ((session (emagent--view-session view)))
+    (emagent--run-view-hook
+     'emagent-session-closed-functions view session
+     (null (remq view (emagent--session-views session)))))
   (maphash (lambda (id listener)
              (when-let* ((terminal (emagent-acp-terminal-get id)))
                (emagent-acp-terminal-unsubscribe terminal listener)))
