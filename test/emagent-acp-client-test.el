@@ -395,6 +395,26 @@ error that the agent had sent."
     (should (equal (mapcar #'emagent-acp-message-text (emagent-acp-session-transcript loaded))
                    '("q" "a")))))
 
+(ert-deftest emagent-acp-client-load-failure-notifies-state ()
+  "A failed session/load closes the session and notifies its subscribers."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (changes nil) (session nil) (failed nil))
+    (emagent-acp-session-load
+     connection "old" "/tmp/p"
+     :on-subscribe (lambda (s)
+                     (setq session s)
+                     (emagent-acp-session-subscribe
+                      s (lambda (_s change) (push (plist-get change :type) changes))))
+     :on-error (lambda (err) (setq failed err)))
+    (emagent-test-feed (emagent-client-test-rpc connection)
+                       (list :jsonrpc "2.0"
+                             :id (plist-get (emagent-test-wire-last wire) :id)
+                             :error (list :code -32603 :message "boom")))
+    (should failed)
+    (should (eq (emagent-acp-session-state session) 'closed))
+    (should (equal changes '(state)))
+    (should-not (gethash "old" (emagent-acp-connection-sessions connection)))))
+
 (ert-deftest emagent-acp-client-list-and-close ()
   "List returns plain lists; close uses session/close when supported."
   (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))

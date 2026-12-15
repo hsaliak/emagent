@@ -476,6 +476,7 @@ params.  ON-SUBSCRIBE, ON-SUCCESS and ON-ERROR are callbacks."
      (lambda (err)
        (remhash session-id (emagent-acp-connection-sessions connection))
        (setf (emagent-acp-session-state session) 'closed)
+       (emagent-acp--notify session (list :type 'state))
        (when on-error (funcall on-error err))))))
 
 (defcustom emagent-acp-session-list-page-limit 20

@@ -14,6 +14,8 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   chat leaves an idle session (~emagent-herdr-close-on-detach~), or when
   a busy session ends.  Load it with ~(emagent-herdr-mode 1)~; nothing in
   ~emagent~ itself requires herdr.
+- A failed ~session/load~ or ~session/resume~ now notifies state
+  subscribers after marking the session closed.
 
 * 2026-12-14
 
