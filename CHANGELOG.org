@@ -14,6 +14,14 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   chat leaves an idle session (~emagent-herdr-close-on-detach~), or when
   a busy session ends.  Load it with ~(emagent-herdr-mode 1)~; nothing in
   ~emagent~ itself requires herdr.
+- New option ~emagent-keep-busy-session~ (off by default) keeps a busy
+  session running after its last chat buffer dies, until its work ends,
+  before closing it.  Killing the last chat still asks first.  With the
+  default nil, the session closes as before, and killing asks only
+  while prompting or cancelling; loading does not ask.  A permission
+  request that arrives while no chat shows the session stays pending;
+  the echo area reports it and ~emagent-list-sessions~ lists the
+  session.
 
 * 2026-12-14
 
