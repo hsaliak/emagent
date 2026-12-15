@@ -836,10 +836,11 @@ The new chat was never shown, so it is killed and the reason is echoed."
          (view (save-window-excursion (emagent "fake" temporary-file-directory))))
     (unwind-protect
         (progn
-          (should (emagent-test-wait (lambda () (emagent--view-session view))))
           (emagent-send-text view "list files")
           (should (emagent-test-wait
-                   (lambda () (eq (emagent-acp-session-state (emagent--view-session view)) 'idle))))
+                   (lambda ()
+                     (let ((session (emagent--view-session view)))
+                       (and session (eq (emagent-acp-session-state session) 'idle))))))
           (should (emagent-test-wait
                    (lambda () (with-current-buffer (emagent--view-buffer view)
                                 (string-search "Done." (emagent-test--text))))))
@@ -1086,7 +1087,8 @@ install, on a connection that fails its `initialize'."
          status traffic details raw)
     (unwind-protect
         (save-window-excursion
-          (should (emagent-test-wait (lambda () (emagent--view-session view))))
+          (should (emagent-test-wait
+                   (lambda () (eq (emagent-acp-connection-state connection) 'ready))))
           (setq status (with-current-buffer chat (window-buffer (emagent-status))))
           (with-current-buffer status
             (should (string-search "Started:" (buffer-string)))
@@ -1129,7 +1131,7 @@ install, on a connection that fails its `initialize'."
             (setq traffic (current-buffer)))
           (with-current-buffer traffic
             (goto-char (point-min))
-            (should (looking-at-p ".*Client.*session/prompt"))
+            (should (re-search-forward "Client.*session/prompt" nil t))
             (should (search-forward "agent_message_chunk" nil t))
             (should (search-forward "Response" nil t))
             (setq details (window-buffer (emagent-traffic-show-message)))

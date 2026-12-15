@@ -1399,6 +1399,72 @@ closing the menu leaves its key map behind; the binding undoes that."
         (emagent-test--render chat)
         (should (> calls 0))))))
 
+(defun emagent-ui-test--ready-connection ()
+  "Return a plist (:connection :rpc :wire) for a ready fake agent."
+  (let* ((pair (emagent-test-rpc))
+         (rpc (car pair))
+         (connection (emagent-acp-connect :rpc rpc :name "fake")))
+    (emagent-test-feed rpc (list :jsonrpc "2.0" :id 0
+                                 :result (list :protocolVersion 1
+                                               :agentCapabilities '(:loadSession t))))
+    (list :connection connection :rpc rpc :wire (cdr pair))))
+
+(ert-deftest emagent-start-creates-the-session-at-the-first-prompt ()
+  "Opening a chat sends no session/new; the first prompt creates the session."
+  (let* ((test (emagent-ui-test--ready-connection))
+         (rpc (plist-get test :rpc))
+         (wire (plist-get test :wire))
+         (connection (plist-get test :connection))
+         (view nil))
+    (unwind-protect
+        (progn
+          (setq view (cl-letf (((symbol-function 'emagent--connection-for)
+                                (lambda (&rest _) connection)))
+                       (emagent-start "fake" (make-temp-file "emagent-lazy" t))))
+          (should-not (emagent--view-session view))
+          (should (equal "initialize" (plist-get (emagent-test-wire-last wire) :method)))
+          (emagent-send-text view "hello")
+          (should (equal "session/new" (plist-get (emagent-test-wire-last wire) :method)))
+          (emagent-test-feed rpc (list :jsonrpc "2.0"
+                                       :id (plist-get (emagent-test-wire-last wire) :id)
+                                       :result (list :sessionId "s1")))
+          (let ((prompt (emagent-test-wire-last wire)))
+            (should (equal "session/prompt" (plist-get prompt :method)))
+            (should (equal "hello"
+                           (plist-get (aref (plist-get (plist-get prompt :params) :prompt)
+                                            0)
+                                      :text)))))
+      (when (and view (buffer-live-p (emagent--view-buffer view)))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (kill-buffer (emagent--view-buffer view))))
+      (emagent-acp-disconnect connection))))
+
+(ert-deftest emagent-first-prompt-waits-again-after-a-failed-session ()
+  "A failed session drops the waiting prompt, so the next send tries again."
+  (let* ((test (emagent-ui-test--ready-connection))
+         (rpc (plist-get test :rpc))
+         (wire (plist-get test :wire))
+         (connection (plist-get test :connection))
+         (view nil))
+    (unwind-protect
+        (progn
+          (setq view (cl-letf (((symbol-function 'emagent--connection-for)
+                                (lambda (&rest _) connection)))
+                       (emagent-start "fake" (make-temp-file "emagent-lazy" t))))
+          (emagent-send-text view "hello")
+          (emagent-test-feed rpc (list :jsonrpc "2.0"
+                                       :id (plist-get (emagent-test-wire-last wire) :id)
+                                       :error (list :code -32000 :message "no")))
+          (should-not (emagent--view-session view))
+          (should-not (buffer-local-value 'emagent--pending-prompt
+                                          (emagent--view-buffer view)))
+          (emagent-send-text view "again")
+          (should (equal "session/new" (plist-get (emagent-test-wire-last wire) :method))))
+      (when (and view (buffer-live-p (emagent--view-buffer view)))
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer (emagent--view-buffer view))))
+      (emagent-acp-disconnect connection))))
+
 (provide 'emagent-ui-test)
 
 ;;; emagent-ui-test.el ends here

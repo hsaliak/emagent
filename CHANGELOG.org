@@ -4,6 +4,9 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
 
 * 2026-12-14
 
+- A chat now creates its session when the first prompt is sent, not
+  when the chat is opened, so a chat closed without typing leaves no
+  empty session in the agent's session list.
 - Add ~emagent-handoff~ (=h= in the chat menu and in ~emagent-command-map~)
   to hand a conversation over to another agent in the same directory.
   Choose an idle chat of the directory, or a new session of any agent in

@@ -330,6 +330,10 @@ A plist has `:file' PATH, or `:text', `:uri' and `:label' for a region.")
 (defvar-local emagent--on-session nil
   "Function called with the view when its session is ready, or nil.")
 
+(defvar-local emagent--pending-prompt nil
+  "Prompt waiting for the first session of this chat, or nil.
+It is a list (TEXT NO-HISTORY); see `emagent-send-text'.")
+
 (defvar-local emagent--session-options nil
   "More keys for `emagent-acp-session-new', or a function that returns them.
 The function is called with the ready connection.")
@@ -2015,8 +2019,10 @@ NAME is the buffer name; the default names the agent and directory."
 
 (defcustom emagent-delete-empty-session t
   "Non-nil deletes a never-used session when its last chat buffer dies.
-Opening a chat creates a session at once, so closing a buffer that
-never sent a prompt would otherwise leave an empty session in the
+A chat creates its session on the first prompt, so a chat closed
+without typing leaves no session behind.  A session created up front,
+such as one that `emagent-start' made with ON-SESSION, can still be
+empty; closing its last chat deletes it, instead of leaving it in the
 agent's `session/list'.  Deletion needs the agent's advertised
 `sessionCapabilities.delete'; without it the empty session is closed
 as usual and stays listed.  Only sessions created by this chat client
@@ -2222,31 +2228,38 @@ its start callback, so its exit is cleanup rather than news."
   "Create a session for VIEW on its connection, then attach it.
 Ask for an advertised auth method when the agent needs it, unless
 AUTHENTICATED.  The options in `emagent--session-options' of the
-view's buffer go to `emagent-acp-session-new'.  Then call
-`emagent--on-session' of the buffer, if any, with the view."
-  (let ((connection (emagent--view-connection view)))
-    (apply
-     #'emagent-acp-session-new
-     connection (emagent--view-directory view)
-     :on-success (lambda (session)
-                   (let ((buffer (emagent--view-buffer view)))
-                     (if (not (buffer-live-p buffer))
-                         ;; The chat was killed while the agent made it.
-                         (emagent-acp-session-close session)
-                       (emagent--plist-put session :emagent-created t)
-                       (emagent--attach view session)
-                       (when-let* ((function (buffer-local-value 'emagent--on-session buffer)))
-                         (funcall function view)))))
-     :on-error
-     (lambda (err)
-       (if (and (eql (plist-get err :code) emagent-acp-rpc-error-auth-required)
-                (not authenticated)
-                (> (length (emagent-acp-connection-auth-methods connection)) 0))
-           ;; Ask outside the drain of the transport.
-           (run-at-time 0 nil #'emagent--authenticate view)
-         (emagent--note view (format "Session failed: %s" (emagent--error-text err)))))
-     (let ((options (buffer-local-value 'emagent--session-options (emagent--view-buffer view))))
-       (if (functionp options) (funcall options connection) options)))))
+view's buffer go to `emagent-acp-session-new'.  Then send a prompt
+that waited for the session (`emagent--pending-prompt'), and call
+`emagent--on-session' of the buffer, if any, with the view.
+Do nothing when VIEW's buffer is dead already: the chat was killed
+while the connection was starting."
+  (when (buffer-live-p (emagent--view-buffer view))
+    (let ((connection (emagent--view-connection view)))
+      (apply
+       #'emagent-acp-session-new
+       connection (emagent--view-directory view)
+       :on-success (lambda (session)
+                     (let ((buffer (emagent--view-buffer view)))
+                       (if (not (buffer-live-p buffer))
+                           ;; The chat was killed while the agent made it.
+                           (emagent-acp-session-close session)
+                         (emagent--plist-put session :emagent-created t)
+                         (emagent--attach view session)
+                         (emagent--flush-pending-prompt view)
+                         (when-let* ((function (buffer-local-value
+                                                'emagent--on-session buffer)))
+                           (funcall function view)))))
+       :on-error
+       (lambda (err)
+         (if (and (eql (plist-get err :code) emagent-acp-rpc-error-auth-required)
+                  (not authenticated)
+                  (> (length (emagent-acp-connection-auth-methods connection)) 0))
+             ;; Ask outside the drain of the transport.
+             (run-at-time 0 nil #'emagent--authenticate view)
+           (emagent--clear-pending-prompt view)
+           (emagent--note view (format "Session failed: %s" (emagent--error-text err)))))
+       (let ((options (buffer-local-value 'emagent--session-options (emagent--view-buffer view))))
+         (if (functionp options) (funcall options connection) options))))))
 
 (defun emagent--authenticate (view)
   "Ask for an auth method of the connection of VIEW, then retry."
@@ -2348,10 +2361,13 @@ NEW-PROCESS always starts one."
 ;;;###autoload
 (cl-defun emagent-start (agent directory &key new-process buffer-name on-session
                                 session-options)
-  "Start a chat view on a new session of AGENT in DIRECTORY; return the view.
+  "Start a chat view for AGENT in DIRECTORY; return the view.
 The buffer is not shown.  NEW-PROCESS starts a new agent process.
-BUFFER-NAME names the buffer.  ON-SESSION is called with the view
-when the session is ready.  SESSION-OPTIONS are more keys for
+BUFFER-NAME names the buffer.  No session is created until the first
+prompt is sent, so a chat that is opened and closed without a prompt
+leaves no session behind; with ON-SESSION, which needs a session at
+once, one is created when the connection is ready and ON-SESSION is
+called with the view.  SESSION-OPTIONS are more keys for
 `emagent-acp-session-new', or a function of the connection that
 returns them."
   (let* ((connection (emagent--connection-for agent directory new-process))
@@ -2360,7 +2376,7 @@ returns them."
       (setq emagent--on-session on-session
             emagent--session-options session-options))
     (emagent--when-ready connection
-                         (lambda () (emagent--new-session view))
+                         (lambda () (when on-session (emagent--new-session view)))
                          (lambda (err)
                            (emagent--note view (format "Agent failed: %s"
                                                        (emagent--error-text err)))))
@@ -2582,9 +2598,18 @@ embedded context, otherwise link files and quote regions."
 
 (defun emagent-send-text (view text &optional no-history)
   "Send the prompt TEXT and the attachments of VIEW to its session.
-Unless NO-HISTORY, add TEXT to the prompt history."
-  (let* ((session (emagent--session view))
-         (connection (emagent-acp-session-connection session))
+Unless NO-HISTORY, add TEXT to the prompt history.  A chat whose
+session has not started yet creates one first and sends TEXT when it
+is ready."
+  (let ((session (emagent--view-session view)))
+    (if session
+        (emagent--send-prompt view session text no-history)
+      (emagent--queue-first-prompt view text no-history))))
+
+(defun emagent--send-prompt (view session text no-history)
+  "Send TEXT as a prompt of SESSION in VIEW.
+NO-HISTORY is as in `emagent-send-text'."
+  (let* ((connection (emagent-acp-session-connection session))
          (blocks (cons (emagent-acp-text-block text)
                        (mapcar (lambda (item) (emagent--attachment-block connection item))
                                (reverse (emagent--view-attachments view))))))
@@ -2600,6 +2625,42 @@ Unless NO-HISTORY, add TEXT to the prompt history."
     ;; Now, not from a timer: the reply comes through the filter and a
     ;; timer, so the start always precedes `emagent-turn-end-functions'.
     (emagent--run-view-hook 'emagent-turn-start-functions view text)))
+
+(defun emagent--queue-first-prompt (view text no-history)
+  "Create the first session of VIEW and send TEXT when it exists.
+The attachments of VIEW wait for it too.  NO-HISTORY is as in
+`emagent-send-text'."
+  (let ((buffer (emagent--view-buffer view))
+        (connection (emagent--view-connection view)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when emagent--pending-prompt
+          (user-error "The session is starting; send again in a moment"))
+        (setq emagent--pending-prompt (list text no-history))))
+    (emagent--when-ready connection
+                         (lambda () (emagent--new-session view))
+                         (lambda (err)
+                           (emagent--clear-pending-prompt view)
+                           (emagent--note view (format "Agent failed: %s"
+                                                       (emagent--error-text err)))))))
+
+(defun emagent--flush-pending-prompt (view)
+  "Send the prompt that waited for the first session of VIEW, if any."
+  (let* ((buffer (emagent--view-buffer view))
+         (pending (and (buffer-live-p buffer)
+                       (buffer-local-value 'emagent--pending-prompt buffer))))
+    (when pending
+      (with-current-buffer buffer
+        (setq emagent--pending-prompt nil))
+      (emagent--send-prompt view (emagent--view-session view)
+                            (car pending) (cadr pending)))))
+
+(defun emagent--clear-pending-prompt (view)
+  "Forget the prompt that waited for the first session of VIEW."
+  (let ((buffer (emagent--view-buffer view)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (setq emagent--pending-prompt nil)))))
 
 (defun emagent--read-prompt (prompt &optional initial)
   "Read a prompt with PROMPT and INITIAL text and the prompt history."
@@ -2625,8 +2686,9 @@ Unless NO-HISTORY, add TEXT to the prompt history."
 PATH is relative to the directory of VIEW.  Only an existing regular
 file inside the roots counts; the roots are checked, not guessed."
   (let ((directory (emagent--view-directory view))
-        (roots (when-let* ((session (emagent--view-session view)))
-                 (emagent-acp-session-roots session)))
+        (roots (if-let* ((session (emagent--view-session view)))
+                   (emagent-acp-session-roots session)
+                 (list (emagent--view-directory view))))
         (files nil) (start 0))
     (while (string-match "\\(?:\\`\\|[ \t\n]\\)@\\([^ \t\n]+\\)" input start)
       (setq start (match-end 0))
