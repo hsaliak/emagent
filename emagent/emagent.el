@@ -324,6 +324,9 @@ The read-only prompt lies between `output' and `input'.")
   (unseen nil :documentation "Non-nil when a turn ended or a request came while no window showed the chat.")
   (attachments nil :documentation "Attachment plists for the next prompt, newest first.
 A plist has `:file' PATH, or `:text', `:uri' and `:label' for a region.")
+  (echo-remaining nil :documentation "Our prompt text still expected back as an
+echoed user chunk, or nil.")
+  (echo-held nil :documentation "Changes held while matching an echoed prompt, newest first.")
   (timer nil)
   (spinner nil :documentation "Timer of the spinner while the session works.")
   (frame 0 :documentation "Index of the current spinner frame."))
@@ -419,7 +422,7 @@ The session states are `prompting', `cancelling' and `loading'."
     (cl-pushnew key (emagent--view-dirty view) :test #'equal)
     (emagent--schedule view)))
 
-(defun emagent--on-change (view _session change)
+(defun emagent--render-change (view change)
   "Queue the rendering of the session CHANGE in VIEW."
   (let ((entry (plist-get change :entry)))
     (pcase (plist-get change :type)
@@ -453,6 +456,95 @@ The session states are `prompting', `cancelling' and `loading'."
       ('turn-end
        (emagent--push view (list 'end (plist-get change :stop-reason))))
       (_ (emagent--update-mode-line view)))))
+
+(defun emagent--echoes-prompt-p (connection)
+  "Return non-nil when the agent of CONNECTION echoes our prompt back."
+  (when-let* ((name (emagent-acp-connection-name connection)))
+    (plist-get (emagent-agent name) :echoes-prompt)))
+
+(defun emagent--echo-reset (view)
+  "Forget any echoed prompt held in VIEW."
+  (setf (emagent--view-echo-remaining view) nil
+        (emagent--view-echo-held view) nil))
+
+(defun emagent--echo-start (view text)
+  "Prepare to hold an echo of TEXT in VIEW, when the agent echoes prompts."
+  (if (and (stringp text)
+           (not (string-empty-p text))
+           (emagent--echoes-prompt-p (emagent--view-connection view)))
+      (setf (emagent--view-echo-remaining view) text
+            (emagent--view-echo-held view) nil)
+    (emagent--echo-reset view)))
+
+(defun emagent--echo-release (view)
+  "Show the echoed-prompt chunks held in VIEW, then stop holding."
+  (let ((held (nreverse (emagent--view-echo-held view))))
+    (emagent--echo-reset view)
+    (dolist (change held)
+      (emagent--render-change view change))))
+
+(defun emagent--echo-change-p (session change)
+  "Return non-nil when CHANGE is a candidate echoed chunk of SESSION."
+  (and (memq (emagent-acp-session-state session) '(prompting cancelling))
+       (memq (plist-get change :type) '(message-new message-append))
+       (let ((entry (plist-get change :entry)))
+         (and entry
+              (eq (emagent-acp-message-role entry) 'user)
+              (null (emagent-acp-message-id entry))
+              (stringp (plist-get change :text))))))
+
+(defun emagent--echoed-message-p (session message)
+  "Return non-nil when MESSAGE is an echoed prompt of SESSION."
+  (and message (memq message (emagent--plist session :emagent-echoes))))
+
+(defun emagent--mark-echoed (session changes)
+  "Mark the message entries of CHANGES as echoed prompts of SESSION."
+  (dolist (change changes)
+    (let ((entry (plist-get change :entry)))
+      (when (and entry
+                 (not (memq entry (emagent--plist session :emagent-echoes))))
+        (emagent--plist-put session :emagent-echoes
+                            (cons entry (emagent--plist session :emagent-echoes)))))))
+
+(defun emagent--echo-hold (view change)
+  "Hold CHANGE while it matches the echoed prompt of VIEW.
+Return non-nil when CHANGE was held or dropped.  Otherwise show the
+chunks held so far and return nil."
+  (let* ((text (plist-get change :text))
+         (remaining (emagent--view-echo-remaining view)))
+    (cond
+     ((not (string-prefix-p text remaining))
+      (emagent--echo-release view)
+      nil)
+     ((equal text remaining)
+      (when-let* ((session (emagent--view-session view)))
+        (emagent--mark-echoed session
+                              (cons change (emagent--view-echo-held view))))
+      (emagent--echo-reset view)
+      t)
+     (t
+      (setf (emagent--view-echo-remaining view) (substring remaining (length text))
+            (emagent--view-echo-held view) (cons change (emagent--view-echo-held view)))
+      t))))
+
+(defun emagent--echo-visible-change-p (change)
+  "Return non-nil when CHANGE renders into the transcript."
+  (memq (plist-get change :type)
+        '(message-new message-append tool-new tool-update
+                      plan permission permission-done turn-end)))
+
+(defun emagent--on-change (view session change)
+  "Queue the rendering of CHANGE of SESSION in VIEW."
+  (cond
+   ((and (emagent--view-echo-remaining view)
+         (emagent--echo-change-p session change))
+    (unless (emagent--echo-hold view change)
+      (emagent--render-change view change)))
+   (t
+    (when (and (emagent--view-echo-remaining view)
+               (emagent--echo-visible-change-p change))
+      (emagent--echo-release view))
+    (emagent--render-change view change))))
 
 (defun emagent--mark-unseen (view)
   "Mark VIEW as new unless a window displays it."
@@ -2018,13 +2110,14 @@ NAME is the buffer name; the default names the agent and directory."
   (emagent--plist-put session :emagent-views
                       (cons view (emagent--plist session :emagent-views)))
   (dolist (entry (emagent-acp-session-transcript session))
-    (if (emagent-acp-message-p entry)
-        (progn
-          (push (list 'message (emagent-acp-message-role entry)) (emagent--view-ops view))
-          (push (emagent-acp-message-text entry) (emagent--view-ops view))
-          (when (emagent-acp-message-done entry)
-            (push '(finish) (emagent--view-ops view))))
-      (push (list 'tool (emagent-acp-tool-call-id entry)) (emagent--view-ops view))))
+    (cond
+     ((emagent-acp-message-p entry)
+      (unless (emagent--echoed-message-p session entry)
+        (push (list 'message (emagent-acp-message-role entry)) (emagent--view-ops view))
+        (push (emagent-acp-message-text entry) (emagent--view-ops view))
+        (when (emagent-acp-message-done entry)
+          (push '(finish) (emagent--view-ops view)))))
+     (t (push (list 'tool (emagent-acp-tool-call-id entry)) (emagent--view-ops view)))))
   (emagent--schedule view 0)
   (run-at-time 0 nil #'emagent--notify-created view session)
   (run-hooks 'emagent--sessions-changed-hook))
@@ -2710,6 +2803,8 @@ NO-HISTORY is as in `emagent-send-text'."
      session blocks
      :on-error (lambda (_session err)
                  (emagent--note view (format "Error: %s" (emagent--error-text err)))))
+    (dolist (view (emagent--session-views session))
+      (emagent--echo-start view text))
     (setf (emagent--view-attachments view) nil)
     (unless no-history (emagent--history-add text))
     ;; Now, not from a timer: the reply comes through the filter and a
@@ -2890,7 +2985,8 @@ Respect narrowing.  When VIEW is nil, select an existing chat."
   "Return the text of the newest message of SESSION with ROLE, or nil."
   (when-let* ((message (seq-find (lambda (entry)
                                    (and (emagent-acp-message-p entry)
-                                        (eq (emagent-acp-message-role entry) role)))
+                                        (eq (emagent-acp-message-role entry) role)
+                                        (not (emagent--echoed-message-p session entry))))
                                  (reverse (emagent-acp-session-transcript session)))))
     (emagent-acp-message-text message)))
 
