@@ -132,14 +132,18 @@ Requests that the policy answers do not call them."
 This covers new, loaded and resumed sessions.  They run from a
 timer with the chat buffer current, and not when the chat was
 detached first, so each call pairs with a later
-`emagent-session-closed-functions' call."
+`emagent-session-closed-functions' call.  Use `emagent-view-session'
+to get the session of the view."
   :type 'hook
   :group 'emagent)
 
 (defcustom emagent-session-closed-functions nil
   "Functions called with the view when its chat buffer stops showing a session.
 They run while the chat buffer is being killed, with it current,
-before the session is closed."
+before emagent removes the view and before the session is closed.
+To find whether this is the last chat of the session, compare
+`(equal (emagent-session-views (emagent-view-session view)) (list view))'.
+To find when a session ends, subscribe with `emagent-acp-session-subscribe'."
   :type 'hook
   :group 'emagent)
 
@@ -379,6 +383,19 @@ OBJECT is a session or connection."
   "Return the live views of SESSION."
   (seq-filter (lambda (view) (buffer-live-p (emagent--view-buffer view)))
               (emagent--plist session :emagent-views)))
+
+(defun emagent-session-views (session)
+  "Return the live chat views of SESSION."
+  (emagent--session-views session))
+
+(defun emagent-view-session (view)
+  "Return the session VIEW shows, or nil."
+  (and (emagent--view-p view) (emagent--view-session view)))
+
+(defun emagent-session-busy-p (session)
+  "Return non-nil when SESSION has work in progress.
+The session states are `prompting', `cancelling' and `loading'."
+  (memq (emagent-acp-session-state session) '(prompting cancelling loading)))
 
 (defun emagent--view ()
   "Return the view of the current buffer, or signal an error."

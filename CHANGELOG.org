@@ -2,8 +2,26 @@
 
 Notable changes to ~emagent~ and ~emagent-acp-client~.
 
+* 2026-12-15
+
+- Add an optional ~emagent-herdr-mode~ integration: with herdr-core's
+  ~hc~ on ~exec-path~, a chat's session appears in a herdr-core terminal
+  so a terminal client such as a phone lists it.  The mode runs ~hc~
+  asynchronously, uses only public emagent hooks and the =emagent-acp-=
+  API, and reads ~:resume-command~ and ~:open-sessions-file~ from the
+  agent entry in ~emagent-agents~.  ~emagent-herdr-labels~ labels the
+  terminals it starts; the terminal emagent started closes when the last
+  chat leaves an idle session (~emagent-herdr-close-on-detach~), or when
+  a busy session ends.  Load it with ~(emagent-herdr-mode 1)~; nothing in
+  ~emagent~ itself requires herdr.
+
 * 2026-12-14
 
+- Add public accessors for integrations: ~emagent-view-session~,
+  ~emagent-session-views~ and ~emagent-session-busy-p~.  The
+  ~emagent-session-created-functions~ and
+  ~emagent-session-closed-functions~ hooks still take one argument,
+  the view.
 - New option ~emagent-create-session-on-first-prompt~ (off by default)
   creates a chat's session when the first prompt is sent, so a chat
   opened and closed without typing leaves no empty session in the agent's
