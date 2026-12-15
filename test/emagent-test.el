@@ -951,14 +951,15 @@ A prompt that failed still counts as use."
         (should-not (emagent-test--teardown-methods chat))))))
 
 (ert-deftest emagent-new-session-does-nothing-when-the-buffer-is-dead ()
-  "A connection that becomes ready after its chat died sends no session/new."
-  (emagent-test-with-chat chat
-    (let ((view (emagent-test-chat-view chat))
-          (wire (emagent-test-chat-wire chat)))
-      (kill-buffer (emagent--view-buffer view))
-      (let ((before (length (emagent-test-wire-lines wire))))
-        (emagent--new-session view)
-        (should (= before (length (emagent-test-wire-lines wire))))))))
+  "With lazy sessions, a chat killed before ready sends no session/new."
+  (let ((emagent-create-session-on-first-prompt t))
+    (emagent-test-with-chat chat
+      (let ((view (emagent-test-chat-view chat))
+            (wire (emagent-test-chat-wire chat)))
+        (kill-buffer (emagent--view-buffer view))
+        (let ((before (length (emagent-test-wire-lines wire))))
+          (emagent--new-session view)
+          (should (= before (length (emagent-test-wire-lines wire)))))))))
 
 (ert-deftest emagent-kill-one-of-two-views-keeps-the-empty-session ()
   "Only the last view of an empty session deletes it."

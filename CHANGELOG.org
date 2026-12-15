@@ -14,6 +14,11 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   chat leaves an idle session (~emagent-herdr-close-on-detach~), or when
   a busy session ends.  Load it with ~(emagent-herdr-mode 1)~; nothing in
   ~emagent~ itself requires herdr.
+- When ~emagent-create-session-on-first-prompt~ is non-nil and
+  ~session/new~ fails, put the waiting prompt back into the input when
+  the input is empty and into the prompt history, instead of losing it.
+  The dead-buffer guard and the mention roots follow the option again,
+  and ~emagent-delete-empty-session~ describes both values.
 
 * 2026-12-14
 

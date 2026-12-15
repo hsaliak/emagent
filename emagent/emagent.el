@@ -2047,7 +2047,9 @@ first send."
 
 (defcustom emagent-delete-empty-session t
   "Non-nil deletes a never-used session when its last chat buffer dies.
-A chat creates its session on the first prompt, so a chat closed
+Opening a chat creates a session at once, unless
+`emagent-create-session-on-first-prompt' is non-nil; with that option
+a chat creates its session on the first prompt, so a chat closed
 without typing leaves no session behind.  A session created up front,
 such as one that `emagent-start' made with ON-SESSION, can still be
 empty; closing its last chat deletes it, instead of leaving it in the
@@ -2259,9 +2261,11 @@ AUTHENTICATED.  The options in `emagent--session-options' of the
 view's buffer go to `emagent-acp-session-new'.  Then send a prompt
 that waited for the session (`emagent--pending-prompt'), and call
 `emagent--on-session' of the buffer, if any, with the view.
-Do nothing when VIEW's buffer is dead already: the chat was killed
-while the connection was starting."
-  (when (buffer-live-p (emagent--view-buffer view))
+Do nothing when VIEW's buffer is dead already and
+`emagent-create-session-on-first-prompt' is non-nil: the chat was
+killed while the connection was starting."
+  (when (or (not emagent-create-session-on-first-prompt)
+            (buffer-live-p (emagent--view-buffer view)))
     (let ((connection (emagent--view-connection view)))
       (apply
        #'emagent-acp-session-new
@@ -2284,7 +2288,7 @@ while the connection was starting."
                   (> (length (emagent-acp-connection-auth-methods connection)) 0))
              ;; Ask outside the drain of the transport.
              (run-at-time 0 nil #'emagent--authenticate view)
-           (emagent--clear-pending-prompt view)
+           (emagent--restore-pending-prompt view)
            (emagent--note view (format "Session failed: %s" (emagent--error-text err)))))
        (let ((options (buffer-local-value 'emagent--session-options (emagent--view-buffer view))))
          (if (functionp options) (funcall options connection) options))))))
@@ -2673,7 +2677,7 @@ The attachments of VIEW wait for it too.  NO-HISTORY is as in
     (emagent--when-ready connection
                          (lambda () (emagent--new-session view))
                          (lambda (err)
-                           (emagent--clear-pending-prompt view)
+                           (emagent--restore-pending-prompt view)
                            (emagent--note view (format "Agent failed: %s"
                                                        (emagent--error-text err)))))))
 
@@ -2688,12 +2692,23 @@ The attachments of VIEW wait for it too.  NO-HISTORY is as in
       (emagent--send-prompt view (emagent--view-session view)
                             (car pending) (cadr pending)))))
 
-(defun emagent--clear-pending-prompt (view)
-  "Forget the prompt that waited for the first session of VIEW."
-  (let ((buffer (emagent--view-buffer view)))
-    (when (buffer-live-p buffer)
+(defun emagent--restore-pending-prompt (view)
+  "Forget the waiting prompt of VIEW after a failed session, keeping its text.
+The text goes back into the input when the input is empty, and into
+the prompt history unless the prompt was sent with NO-HISTORY."
+  (let* ((buffer (emagent--view-buffer view))
+         (pending (and (buffer-live-p buffer)
+                       (buffer-local-value 'emagent--pending-prompt buffer))))
+    (when pending
       (with-current-buffer buffer
-        (setq emagent--pending-prompt nil)))))
+        (setq emagent--pending-prompt nil))
+      (let ((text (car pending))
+            (no-history (cadr pending)))
+        (when (and (not no-history) (not (string-empty-p text)))
+          (emagent--history-add text))
+        (when (and (buffer-live-p (emagent--view-buffer view))
+                   (string-empty-p (emagent--input view)))
+          (emagent--set-input view text))))))
 
 (defun emagent--read-prompt (prompt &optional initial)
   "Read a prompt with PROMPT and INITIAL text and the prompt history."
@@ -2721,7 +2736,8 @@ file inside the roots counts; the roots are checked, not guessed."
   (let ((directory (emagent--view-directory view))
         (roots (if-let* ((session (emagent--view-session view)))
                    (emagent-acp-session-roots session)
-                 (list (emagent--view-directory view))))
+                 (and emagent-create-session-on-first-prompt
+                      (list (emagent--view-directory view)))))
         (files nil) (start 0))
     (while (string-match "\\(?:\\`\\|[ \t\n]\\)@\\([^ \t\n]+\\)" input start)
       (setq start (match-end 0))

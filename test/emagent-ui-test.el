@@ -1462,6 +1462,38 @@ closing the menu leaves its key map behind; the binding undoes that."
           (kill-buffer (emagent--view-buffer view))))
       (emagent-acp-disconnect connection))))
 
+(ert-deftest emagent-failed-first-session-keeps-the-prompt ()
+  "A prompt sent for a new session is put back when session/new fails."
+  (let* ((test (emagent-ui-test--ready-connection))
+         (rpc (plist-get test :rpc))
+         (wire (plist-get test :wire))
+         (connection (plist-get test :connection))
+         (emagent-history-file (make-temp-file "emagent-history"))
+         (emagent--history-loaded t)
+         (emagent-history nil)
+         (emagent-create-session-on-first-prompt t)
+         (view nil))
+    (unwind-protect
+        (progn
+          (setq view (cl-letf (((symbol-function 'emagent--connection-for)
+                                (lambda (&rest _) connection)))
+                       (emagent-start "fake" (make-temp-file "emagent-lazy" t))))
+          (with-current-buffer (emagent--view-buffer view)
+            (goto-char (point-max))
+            (insert "hello")
+            (emagent-send))
+          (should (equal (emagent--input view) ""))
+          (emagent-test-feed rpc (list :jsonrpc "2.0"
+                                       :id (plist-get (emagent-test-wire-last wire) :id)
+                                       :error (list :code -32000 :message "no")))
+          (should (equal (emagent--input view) "hello"))
+          (should (member "hello" emagent-history)))
+      (when (and view (buffer-live-p (emagent--view-buffer view)))
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer (emagent--view-buffer view))))
+      (emagent-acp-disconnect connection)
+      (delete-file emagent-history-file))))
+
 (ert-deftest emagent-first-prompt-waits-again-after-a-failed-session ()
   "A failed session drops the waiting prompt, so the next send tries again."
   (let* ((emagent-create-session-on-first-prompt t)
