@@ -38,7 +38,8 @@ it is a string and the destination is t.  Calls go to
   "Run BODY with `hc' stubbed by TABLE and a fresh owned table."
   (declare (indent 1))
   `(let ((emagent-herdr-test--calls nil)
-         (emagent-herdr--owned (make-hash-table :test 'equal)))
+         (emagent-herdr--owned (make-hash-table :test 'equal))
+         (emagent-herdr--watchers (make-hash-table :test 'equal)))
      (cl-letf (((symbol-function 'executable-find)
                 (lambda (name) (and (equal name "hc") "/usr/bin/hc")))
                ((symbol-function 'emagent-agent)
@@ -67,6 +68,17 @@ it is a string and the destination is t.  Calls go to
         (should (member "--resume" call))
         (should (equal (car (last call)) "s1")))
       (should (equal (gethash "s1" emagent-herdr--owned) "fake-s1")))))
+
+(ert-deftest emagent-herdr-ensure-stores-the-address-hc-reports ()
+  "A started terminal is owned, and later killed, by the address `hc' prints."
+  (emagent-test-with-chat chat
+    (emagent-herdr-test--with
+        '(("ls" . (0 . "{\"terminals\":[]}"))
+          ("run" . (0 . "{\"address\":\"t5\",\"state\":\"live\"}")))
+      (should (emagent-herdr--ensure (emagent-test-chat-session chat)))
+      (should (equal (gethash "s1" emagent-herdr--owned) "t5"))
+      (emagent-herdr--close (emagent-test-chat-session chat))
+      (should (equal (emagent-herdr-test--call "kill") '("kill" "t5"))))))
 
 (ert-deftest emagent-herdr-ensure-labels-both-clients ()
   "The default labels classify a chat for herdrel/Android and herdr-app."
@@ -211,6 +223,20 @@ it is a string and the destination is t.  Calls go to
                                  (emagent-test-chat-session chat) t)
         (should closed)))))
 
+(ert-deftest emagent-herdr-detach-keeps-a-working-session-terminal ()
+  "A working session keeps its terminal so the turn finishes there."
+  (emagent-test-with-chat chat
+    (let ((closed nil)
+          (session (emagent-test-chat-session chat)))
+      (cl-letf (((symbol-function 'emagent-herdr--close)
+                 (lambda (_session) (setq closed t))))
+        (setf (emagent-acp-session-state session) 'prompting)
+        (emagent-herdr--detached (emagent-test-chat-view chat) session t)
+        (should-not closed)
+        (setf (emagent-acp-session-state session) 'idle)
+        (emagent-herdr--detached (emagent-test-chat-view chat) session t)
+        (should closed)))))
+
 (ert-deftest emagent-herdr-detach-honors-the-option ()
   "`emagent-herdr-close-on-detach' nil leaves the terminal open."
   (emagent-test-with-chat chat
@@ -220,6 +246,45 @@ it is a string and the destination is t.  Calls go to
                  (lambda (_session) (setq closed t))))
         (emagent-herdr--detached (emagent-test-chat-view chat)
                                  (emagent-test-chat-session chat) t)
+        (should-not closed)))))
+
+(ert-deftest emagent-herdr-detach-keeps-a-loading-session-terminal ()
+  "A session still loading keeps its terminal, as work in progress."
+  (emagent-test-with-chat chat
+    (let ((closed nil)
+          (session (emagent-test-chat-session chat)))
+      (cl-letf (((symbol-function 'emagent-herdr--close)
+                 (lambda (_session) (setq closed t))))
+        (setf (emagent-acp-session-state session) 'loading)
+        (emagent-herdr--detached (emagent-test-chat-view chat) session t)
+        (should-not closed)))))
+
+(ert-deftest emagent-herdr-closes-the-terminal-when-the-session-closes ()
+  "A terminal kept for work in progress closes when the session closes."
+  (emagent-test-with-chat chat
+    (let ((closed nil)
+          (session (emagent-test-chat-session chat))
+          (emagent-herdr--watchers (make-hash-table :test 'equal)))
+      (cl-letf (((symbol-function 'emagent-herdr--close)
+                 (lambda (_session) (setq closed t))))
+        (emagent-herdr--watch session)
+        (setf (emagent-acp-session-state session) 'closed)
+        (emagent-acp--notify session (list :type 'state))
+        (should closed)
+        (should (zerop (hash-table-count emagent-herdr--watchers)))))))
+
+(ert-deftest emagent-herdr-watcher-respects-the-option ()
+  "With `emagent-herdr-close-on-detach' nil, closing keeps the terminal."
+  (emagent-test-with-chat chat
+    (let ((closed nil)
+          (session (emagent-test-chat-session chat))
+          (emagent-herdr--watchers (make-hash-table :test 'equal))
+          (emagent-herdr-close-on-detach nil))
+      (cl-letf (((symbol-function 'emagent-herdr--close)
+                 (lambda (_session) (setq closed t))))
+        (emagent-herdr--watch session)
+        (setf (emagent-acp-session-state session) 'closed)
+        (emagent-acp--notify session (list :type 'state))
         (should-not closed)))))
 
 (ert-deftest emagent-herdr-installs-its-hooks ()

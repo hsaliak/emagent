@@ -2032,6 +2032,14 @@ prompt, and sessions still visible in another chat are kept."
   :type 'boolean
   :group 'emagent)
 
+(defcustom emagent-kill-buffer-policy 'ask
+  "What killing a chat buffer does while work is in progress.
+`ask' asks for confirmation.  `kill' kills the buffer and says that
+the work keeps running until it ends.  `refuse' keeps the buffer
+open and says so."
+  :type '(choice (const ask) (const kill) (const refuse))
+  :group 'emagent)
+
 (defun emagent--empty-session-p (session)
   "Return non-nil when SESSION was created here and never used.
 Sending a prompt puts it in the transcript, so no entry means no
@@ -2041,10 +2049,56 @@ prompt was sent."
        (null (emagent-acp-session-entries session))
        (null (emagent-acp-session-pending-permissions session))))
 
+(defcustom emagent-busy-states '(prompting cancelling loading)
+  "Session states in which the agent still has work in progress.
+A chat whose session is in one of these states does not close the
+session when its last chat buffer dies: the session is kept until
+the work ends.  It also decides whether killing such a chat asks
+first (`emagent-kill-buffer-policy')."
+  :type '(repeat symbol)
+  :group 'emagent)
+
+(defun emagent--working-p (session)
+  "Return non-nil when SESSION has work in progress.
+The states that count as work are in `emagent-busy-states'."
+  (memq (emagent-acp-session-state session) emagent-busy-states))
+
+(defun emagent--keep-working-session (session)
+  "Let SESSION finish after its last chat is gone, then close it.
+A session whose work is in progress (`emagent--working-p') is not
+closed with its chat: the work keeps running and the session is
+closed when it ends or when the connection closes."
+  (when (emagent--working-p session)
+    (let ((watch nil))
+      (setq watch
+            (lambda (session change)
+              (when (or (eq (plist-get change :type) 'turn-end)
+                        (and (eq (plist-get change :type) 'state)
+                             (not (emagent--working-p session))))
+                (emagent-acp-session-unsubscribe session watch)
+                (emagent--close-idle-session session))))
+      (emagent-acp-session-subscribe session watch))
+    t))
+
+(defun emagent--close-idle-session (session)
+  "Close SESSION after its last chat left, and disconnect unused CONNECTION."
+  (when (null (emagent--session-views session))
+    (let ((connection (emagent-acp-session-connection session)))
+      (emagent-acp-terminal-release-session session)
+      (emagent-acp-session-close
+       session :delete (and emagent-delete-empty-session
+                            (emagent--empty-session-p session)))
+      (when (and (null (emagent--plist connection :emagent-views))
+                 (null (emagent-acp-connection-session-list connection)))
+        (emagent-acp-disconnect connection))
+      (run-hooks 'emagent--sessions-changed-hook)
+      (emagent--update-global-mode-line))))
+
 (defun emagent--detach (view)
   "Stop VIEW: unsubscribe, and release its session and connection when unused.
 The last view of a session stops its terminals and closes it, or
-deletes it when it is empty (`emagent--empty-session-p')."
+deletes it when it is empty (`emagent--empty-session-p').  A session
+whose turn is in progress is left running until the turn ends."
   (when-let* ((timer (emagent--view-timer view)))
     (cancel-timer timer))
   (when-let* ((timer (emagent--view-spinner view)))
@@ -2065,12 +2119,14 @@ deletes it when it is empty (`emagent--empty-session-p')."
       (emagent--plist-put session :emagent-views
                           (delq view (emagent--plist session :emagent-views)))
       ;; The last view stops the terminals, then closes the session;
-      ;; closing a closed session does nothing.
+      ;; closing a closed session does nothing.  A turn in progress
+      ;; keeps the session alive until it ends.
       (unless (emagent--session-views session)
-        (emagent-acp-terminal-release-session session)
-        (emagent-acp-session-close
-         session :delete (and emagent-delete-empty-session
-                              (emagent--empty-session-p session))))
+        (unless (emagent--keep-working-session session)
+          (emagent-acp-terminal-release-session session)
+          (emagent-acp-session-close
+           session :delete (and emagent-delete-empty-session
+                                (emagent--empty-session-p session)))))
       ;; A second detach must not run `emagent-session-closed-functions' again.
       (setf (emagent--view-session view) nil))
     (emagent--plist-put connection :emagent-views
@@ -2089,11 +2145,20 @@ deletes it when it is empty (`emagent--empty-session-p')."
     (emagent--detach emagent--buffer-view)))
 
 (defun emagent--kill-buffer-query ()
-  "Ask before killing a chat buffer during a prompt turn."
+  "Decide whether to kill this chat buffer while work is in progress.
+See `emagent-kill-buffer-policy'.  Work in progress keeps running
+until it ends after the buffer is killed."
   (let ((session (and emagent--buffer-view (emagent--view-session emagent--buffer-view))))
     (or (null session)
-        (not (memq (emagent-acp-session-state session) '(prompting cancelling)))
-        (yes-or-no-p "The agent is working.  Kill the buffer? "))))
+        (not (emagent--working-p session))
+        (pcase emagent-kill-buffer-policy
+          ('kill
+           (message "The agent is working; the work keeps running until it ends")
+           t)
+          ('refuse
+           (message "The agent is working; the buffer stays open")
+           nil)
+          (_ (yes-or-no-p "The agent is working.  Kill the buffer (the work keeps running until it ends)? "))))))
 
 ;;;; The prompt
 

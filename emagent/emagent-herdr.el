@@ -17,8 +17,11 @@
 ;; The terminal belongs to herdr-core.  Closing the last chat that
 ;; shows a session closes the terminal emagent started for it
 ;; (`emagent-herdr-close-on-detach'), and the session itself is kept:
-;; opening the chat again starts the terminal again.  `emagent-herdr-labels'
-;; labels the terminals it starts, for Herdrel and herdr-app spaces.
+;; opening the chat again starts the terminal again.  A session with
+;; work in progress keeps its terminal, so the work finishes there in
+;; the background; the terminal closes when the session does.
+;; `emagent-herdr-labels' labels the terminals it starts, for Herdrel
+;; and herdr-app spaces.
 ;;
 ;;     (require 'emagent-herdr)
 
@@ -72,6 +75,11 @@ for herdr-app.  Set this to nil to start terminals without labels."
 (defvar emagent-herdr--owned (make-hash-table :test 'equal)
   "Map a session id to the name of the terminal emagent shows it in.")
 
+(defvar emagent-herdr--watchers (make-hash-table :test 'equal)
+  "Map a session id to the subscriber that closes its terminal.
+The subscriber runs when the session closes, so a terminal kept for
+work in progress is closed when the work ends or the connection goes.")
+
 (defun emagent-herdr--attached (view session)
   "Start a terminal for SESSION when VIEW attaches to it.
 Runs from `emagent-session-created-functions'."
@@ -79,12 +87,34 @@ Runs from `emagent-session-created-functions'."
   (emagent-herdr--ensure session))
 
 (defun emagent-herdr--detached (view session last)
-  "Close the terminal of SESSION when no chat shows it any more.
-LAST is non-nil when VIEW was the last chat of SESSION.  Runs from
-`emagent-session-closed-functions'."
+  "Close the terminal of SESSION when no chat shows it and it is idle.
+LAST is non-nil when VIEW was the last chat of SESSION.  A session
+with work in progress (`emagent--working-p') keeps its terminal, so
+the work finishes there in the background; the terminal closes when
+the session does.  Runs from `emagent-session-closed-functions'."
   (ignore view)
-  (when (and last emagent-herdr-close-on-detach)
+  (when (and last
+             emagent-herdr-close-on-detach
+             (not (emagent--working-p session)))
     (emagent-herdr--close session)))
+
+(defun emagent-herdr--watch (session)
+  "Close SESSION's terminal when SESSION closes.
+Subscribe once per session id.  The terminal is emagent's, so it
+closes only while `emagent-herdr-close-on-detach' is non-nil."
+  (let ((id (emagent-acp-session-id session)))
+    (unless (gethash id emagent-herdr--watchers)
+      (let ((watch nil))
+        (setq watch
+              (lambda (session change)
+                (when (and (eq (plist-get change :type) 'state)
+                           (eq (emagent-acp-session-state session) 'closed))
+                  (emagent-acp-session-unsubscribe session watch)
+                  (remhash id emagent-herdr--watchers)
+                  (when emagent-herdr-close-on-detach
+                    (emagent-herdr--close session)))))
+        (puthash id watch emagent-herdr--watchers)
+        (emagent-acp-session-subscribe session watch)))))
 
 (defun emagent-herdr--ensure (session)
   "Start a herdr-core terminal for SESSION unless one already shows it.
@@ -102,21 +132,26 @@ Return non-nil when it asked herdr-core to start a terminal."
      ((emagent-herdr--session-in-terminal-p session terminal) nil)
      ((emagent-herdr--live-terminal-p hc name)
       (when (emagent-herdr--ours-p hc name (append command (list id)))
-        (puthash id name emagent-herdr--owned))
+        (puthash id name emagent-herdr--owned)
+        (emagent-herdr--watch session))
       nil)
-     ((eql 0 (emagent-herdr--run hc name directory command id
-                                  (emagent-herdr--labels session)))
-      (puthash id name emagent-herdr--owned)
-      t))))
+     (t
+      (when-let* ((address (emagent-herdr--run hc name directory command id
+                                               (emagent-herdr--labels session))))
+        (puthash id address emagent-herdr--owned)
+        (emagent-herdr--watch session)
+        t)))))
 
 (defun emagent-herdr--close (session)
-  "Close the herdr-core terminal emagent started for SESSION, if any."
+  "Close the herdr-core terminal emagent started for SESSION, if any.
+The terminal is named by the address `hc' reported, or by its name
+when `hc' reported none."
   (when-let* ((id (and session (emagent-acp-session-id session)))
-              (name (gethash id emagent-herdr--owned))
+              (target (gethash id emagent-herdr--owned))
               (hc (executable-find "hc")))
     (remhash id emagent-herdr--owned)
     (ignore-errors
-      (call-process hc nil nil nil "kill" name))))
+      (call-process hc nil nil nil "kill" target))))
 
 (defun emagent-herdr--agent-parts (session)
   "Return (AGENT . ENTRY) for SESSION, or nil when it has no registry entry."
@@ -143,16 +178,25 @@ Each is a \"KEY=VALUE\" string; empty values and keys are left out."
 (defun emagent-herdr--run (hc name directory command id &optional labels)
   "Run HC to start terminal NAME in DIRECTORY with COMMAND and ID.
 LABELS are \"KEY=VALUE\" strings passed with `--label'.  Return the
-status of `hc'."
-  (ignore-errors
-    (apply #'call-process hc nil nil nil
-           (append (list "run" "--bg" "--json"
-                         "--name" name
-                         "--cwd" directory
-                         "--no-parent" "--no-notify")
-                   (mapcan (lambda (label) (list "--label" label)) labels)
-                   (list "--")
-                   command (list id)))))
+address `hc' reports for the terminal, NAME when its answer names
+none, or nil when `hc' failed."
+  (with-temp-buffer
+    (when (eql 0 (ignore-errors
+                   (apply #'call-process hc nil t nil
+                          (append (list "run" "--bg" "--json"
+                                        "--name" name
+                                        "--cwd" directory
+                                        "--no-parent" "--no-notify")
+                                  (mapcan (lambda (label) (list "--label" label))
+                                          labels)
+                                  (list "--")
+                                  command (list id)))))
+      (let* ((object (ignore-errors (emagent-herdr--parse (buffer-string))))
+             (address (and (hash-table-p object)
+                           (gethash "address" object))))
+        (if (and (stringp address) (not (string-empty-p address)))
+            address
+          name)))))
 
 (defun emagent-herdr--live-terminal-p (hc name)
   "Return non-nil when herdr-core's HC has a live terminal named NAME."

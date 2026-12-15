@@ -7,6 +7,13 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
 - A chat now creates its session when the first prompt is sent, not
   when the chat is opened, so a chat closed without typing leaves no
   empty session in the agent's session list.
+- Killing the last chat of a session while a turn is running leaves the
+  session open until the turn ends, then closes it.  By default killing
+  such a chat asks first; ~emagent-kill-buffer-policy~ can kill the buffer
+  and say so (=kill=) or refuse to kill it (=refuse=) without asking.
+  ~emagent-busy-states~ lists the states that count as work in progress
+  (=prompting=, =cancelling= and =loading=): a session in one of them is
+  kept, with its herdr-core terminal, until it settles.
 - Add ~emagent-handoff~ (=h= in the chat menu and in ~emagent-command-map~)
   to hand a conversation over to another agent in the same directory.
   Choose an idle chat of the directory, or a new session of any agent in
@@ -28,11 +35,14 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   ~exec-path~, a chat's session appears in a herdr-core terminal, so a
   terminal client such as a phone lists it.  A session that a terminal
   already shows is not duplicated, and the terminal emagent started closes
-  when the last chat leaves the session (~emagent-herdr-close-on-detach~).
-  ~emagent-herdr-labels~ is an alist of labels put on the terminal (a
-  value may be a function of the session); by default each chat is filed
-  under its directory name as a Herdrel group (~herdrel.group~) and a
-  Herdr space and tab (~herdr.space~, ~herdr.tab~).  Load it with
+  when the last chat leaves an idle session (~emagent-herdr-close-on-detach~).
+  While the session is working the terminal stays, so the turn finishes
+  there in the background, and it closes when the session does.
+  ~emagent-herdr-labels~ is an alist of labels
+  put on the terminal (a value may be a function of the session); by
+  default each chat is filed under its directory name as a Herdrel group
+  (~herdrel.group~) and a Herdr space and tab (~herdr.space~,
+  ~herdr.tab~).  Load it with
   ~(require 'emagent-herdr)~; nothing in ~emagent~ itself depends on ~hc~.
 - Do not show a prompt twice when the agent echoes it back as
   ~user_message_chunk~, as Grok does while another client shows the same
