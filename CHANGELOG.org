@@ -9,6 +9,12 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   ~emagent-session-created-functions~ and
   ~emagent-session-closed-functions~ hooks still take one argument,
   the view.
+- New option ~emagent-create-session-on-first-prompt~ (off by default)
+  creates a chat's session when the first prompt is sent, so a chat
+  opened and closed without typing leaves no empty session in the agent's
+  session list.  Before the first prompt such a chat has no slash
+  commands or config options (C-c C-m), no model in the mode line, and a
+  login error shows only at the first send.
 - Add Grok to the default agent registry, started as ~grok agent --leader
   stdio~.  It joins the Grok process already running on the machine, so the
   sessions that process started (in a terminal or from a phone) appear in
