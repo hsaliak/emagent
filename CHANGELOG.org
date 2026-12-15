@@ -10,6 +10,10 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   session list.  Before the first prompt such a chat has no slash
   commands or config options (C-c C-m), no model in the mode line, and a
   login error shows only at the first send.
+- Add Grok to the default agent registry, started as ~grok agent --leader
+  stdio~.  It joins the Grok process already running on the machine, so the
+  sessions that process started (in a terminal or from a phone) appear in
+  =C-c C-s= and can be resumed here, and both sides see the same turns.
 - Add ~emagent-handoff~ (=h= in the chat menu and in ~emagent-command-map~)
   to hand a conversation over to another agent in the same directory.
   Choose an idle chat of the directory, or a new session of any agent in
