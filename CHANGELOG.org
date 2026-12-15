@@ -28,6 +28,9 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   ~emagent-session-created-functions~ and
   ~emagent-session-closed-functions~ hooks still take one argument,
   the view.
+
+* 2026-12-14
+
 - New option ~emagent-create-session-on-first-prompt~ (off by default)
   creates a chat's session when the first prompt is sent, so a chat
   opened and closed without typing leaves no empty session in the agent's
