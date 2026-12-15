@@ -984,6 +984,74 @@ The new chat was never shown, so it is killed and the reason is echoed."
               (mapcar (lambda (m) (plist-get m :method))
                       (emagent-test-wire-messages (emagent-test-chat-wire chat)))))
 
+(ert-deftest emagent-keep-busy-session-nil-asks-then-closes ()
+  "By default killing the last busy chat asks, then closes the session."
+  (let ((asked nil))
+    (emagent-test-with-chat chat
+      (let ((session (emagent-test-chat-session chat))
+            (connection (emagent-test-chat-connection chat)))
+        (setf (emagent-acp-session-state session) 'prompting)
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (&rest _) (setq asked t) t)))
+          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat))))
+        (should asked)
+        (should (eq (emagent-acp-session-state session) 'closed))
+        (should-not (emagent-acp-connection-live-p connection))))))
+
+(ert-deftest emagent-keep-busy-session-lets-a-turn-finish ()
+  "With `emagent-keep-busy-session', the session stays until the work ends."
+  (let ((emagent-keep-busy-session t))
+    (emagent-test-with-chat chat
+      (let ((session (emagent-test-chat-session chat))
+            (connection (emagent-test-chat-connection chat)))
+        (setf (emagent-acp-session-state session) 'prompting)
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat))))
+        (should (eq (emagent-acp-session-state session) 'prompting))
+        (should (emagent-acp-connection-live-p connection))
+        (should-not (emagent-session-views session))
+        (emagent-acp--notify session (list :type 'turn-end :stop-reason "end_turn"))
+        (should (eq (emagent-acp-session-state session) 'closed))
+        (should-not (emagent-acp-connection-live-p connection))))))
+
+(ert-deftest emagent-keep-busy-session-waits-for-loading ()
+  "A loading session is kept until it settles when the last chat dies."
+  (let ((emagent-keep-busy-session t))
+    (emagent-test-with-chat chat
+      (let ((session (emagent-test-chat-session chat))
+            (connection (emagent-test-chat-connection chat)))
+        (setf (emagent-acp-session-state session) 'loading)
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat))))
+        (should (eq (emagent-acp-session-state session) 'loading))
+        (should (emagent-acp-connection-live-p connection))
+        (setf (emagent-acp-session-state session) 'idle)
+        (emagent-acp--notify session (list :type 'state))
+        (should (eq (emagent-acp-session-state session) 'closed))
+        (should-not (emagent-acp-connection-live-p connection))))))
+
+(ert-deftest emagent-keep-busy-session-permission-request-without-chat ()
+  "A permission request stays pending when no chat shows the kept session."
+  (let ((emagent-keep-busy-session t)
+        (emagent-permission-prompt t)
+        (messages nil))
+    (emagent-test-with-chat chat
+      (let ((session (emagent-test-chat-session chat))
+            (connection (emagent-test-chat-connection chat)))
+        (setf (emagent-acp-session-state session) 'prompting)
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t))
+                  ((symbol-function 'message)
+                   (lambda (format &rest args)
+                     (push (apply #'format format args) messages))))
+          (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))
+          (emagent-test--request-permission chat 77)
+          (should-not (emagent-session-views session))
+          (should (emagent-acp-session-pending-permissions session))
+          (should (seq-some (lambda (text)
+                              (string-search "permission request" text))
+                            messages))
+          (should (emagent-acp-connection-live-p connection)))))))
+
 (ert-deftest emagent-kill-last-buffer-sends-one-teardown ()
   "The last chat sends at most one teardown: delete when empty, else close.
 A prompt that failed still counts as use."
@@ -1046,6 +1114,26 @@ A prompt that failed still counts as use."
       (let ((before (length (emagent-test-wire-lines wire))))
         (emagent--new-session view)
         (should (= before (length (emagent-test-wire-lines wire))))))))
+
+(ert-deftest emagent-kill-loading-buffer-does-not-ask-by-default ()
+  "With `emagent-keep-busy-session' nil, killing a loading chat does not ask."
+  (let ((emagent-keep-busy-session nil)
+        (emagent-delete-empty-session t)
+        (emagent-test--caps '(:loadSession t :sessionCapabilities (:delete nil)))
+        (asked nil))
+    (emagent-test-with-chat chat
+      (let ((connection (emagent-test-chat-connection chat))
+            (view (emagent--make-view (emagent-test-chat-connection chat)
+                                      temporary-file-directory)))
+        (emagent-acp-session-load
+         connection "saved-session" temporary-file-directory
+         :on-subscribe (lambda (session) (emagent--attach view session)))
+        (should (eq (emagent-acp-session-state (emagent--view-session view)) 'loading))
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (&rest _) (setq asked t) t)))
+          (kill-buffer (emagent--view-buffer view)))
+        (should-not asked)
+        (should-not (emagent-test--teardown-methods chat))))))
 
 (ert-deftest emagent-kill-one-of-two-views-keeps-the-empty-session ()
   "Only the last view of an empty session deletes it."
