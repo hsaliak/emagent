@@ -14,14 +14,14 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   chat leaves an idle session (~emagent-herdr-close-on-detach~), or when
   a busy session ends.  Load it with ~(emagent-herdr-mode 1)~; nothing in
   ~emagent~ itself requires herdr.
-
-* 2026-12-14
-
 - Add public accessors for integrations: ~emagent-view-session~,
   ~emagent-session-views~ and ~emagent-session-busy-p~.  The
   ~emagent-session-created-functions~ and
   ~emagent-session-closed-functions~ hooks still take one argument,
   the view.
+
+* 2026-12-14
+
 - New option ~emagent-create-session-on-first-prompt~ (off by default)
   creates a chat's session when the first prompt is sent, so a chat
   opened and closed without typing leaves no empty session in the agent's
