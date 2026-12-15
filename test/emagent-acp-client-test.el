@@ -199,6 +199,67 @@ error that the agent had sent."
       (should (string-suffix-p "\n" line))
       (should-not (string-search "\n" (substring line 0 -1))))))
 
+(ert-deftest emagent-acp-client-own-prompt-echo-is-dropped ()
+  "A user_message_chunk repeating our prompt adds no second message."
+  (let* ((pair (emagent-client-test-connect))
+         (connection (car pair))
+         (wire (cdr pair))
+         (session (emagent-client-test-session connection wire))
+         (changes nil))
+    (emagent-acp-session-subscribe
+     session (lambda (_session change) (push (plist-get change :type) changes)))
+    (emagent-acp-prompt session (list (emagent-acp-text-block "hi there")))
+    (setq changes nil)
+    (emagent-client-test-update
+     connection '(:sessionUpdate "user_message_chunk"
+                  :content (:type "text" :text "hi ")) "s1")
+    (emagent-client-test-update
+     connection '(:sessionUpdate "user_message_chunk"
+                  :content (:type "text" :text "there")) "s1")
+    (should (null changes))
+    (should (equal (mapcar #'emagent-acp-message-text
+                           (emagent-acp-session-transcript session))
+                   '("hi there")))
+    (emagent-client-test-update
+     connection '(:sessionUpdate "user_message_chunk"
+                  :content (:type "text" :text "from another client")) "s1")
+    (should (equal (mapcar #'emagent-acp-message-text
+                           (emagent-acp-session-transcript session))
+                   '("hi there" "from another client")))))
+
+(ert-deftest emagent-acp-client-own-prompt-echo-with-message-id-is-kept ()
+  "A user chunk with a `messageId' is a message of its own."
+  (let* ((pair (emagent-client-test-connect))
+         (connection (car pair))
+         (wire (cdr pair))
+         (session (emagent-client-test-session connection wire)))
+    (emagent-acp-prompt session (list (emagent-acp-text-block "hi there")))
+    (emagent-client-test-update
+     connection '(:sessionUpdate "user_message_chunk"
+                  :messageId "m2"
+                  :content (:type "text" :text "hi there")) "s1")
+    (should (equal (mapcar #'emagent-acp-message-text
+                           (emagent-acp-session-transcript session))
+                   '("hi there" "hi there")))))
+
+(ert-deftest emagent-acp-client-own-prompt-echo-ends-with-the-turn ()
+  "After the turn ends, a repeated user message is shown again."
+  (let* ((pair (emagent-client-test-connect))
+         (connection (car pair))
+         (wire (cdr pair))
+         (session (emagent-client-test-session connection wire)))
+    (emagent-acp-prompt session (list (emagent-acp-text-block "hi there")))
+    (emagent-test-feed (emagent-client-test-rpc connection)
+                       (list :jsonrpc "2.0"
+                             :id (plist-get (emagent-test-wire-last wire) :id)
+                             :result (list :stopReason "end_turn")))
+    (emagent-client-test-update
+     connection '(:sessionUpdate "user_message_chunk"
+                  :content (:type "text" :text "hi there")) "s1")
+    (should (equal (mapcar #'emagent-acp-message-text
+                           (emagent-acp-session-transcript session))
+                   '("hi there" "hi there")))))
+
 ;;;; Incoming requests
 
 (ert-deftest emagent-acp-client-unknown-request ()

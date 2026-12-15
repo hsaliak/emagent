@@ -21,6 +21,9 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   stdio~.  It joins the Grok process already running on the machine, so the
   sessions that process started (in a terminal or from a phone) appear in
   =C-c C-s= and can be resumed here, and both sides see the same turns.
+- Do not show a prompt twice when the agent echoes it back as
+  ~user_message_chunk~, as Grok does while another client shows the same
+  session.
 
 * 2026-12-13
 
