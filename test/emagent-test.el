@@ -1329,6 +1329,34 @@ except the spinner, which never runs."
         (emagent--detach view)
         (should (equal calls (list (cons view t))))))))
 
+(ert-deftest emagent-public-session-accessors ()
+  "The public accessors expose the view's session, its views and busy states."
+  (emagent-test-with-chat chat
+    (let ((view (emagent-test-chat-view chat))
+          (session (emagent-test-chat-session chat)))
+      (should (eq (emagent-view-session view) session))
+      (should (equal (emagent-session-views session) (list view)))
+      (dolist (state '(prompting cancelling loading))
+        (setf (emagent-acp-session-state session) state)
+        (should (emagent-session-busy-p session)))
+      (setf (emagent-acp-session-state session) 'idle)
+      (should-not (emagent-session-busy-p session))
+      (should-not (emagent-view-session nil)))))
+
+(ert-deftest emagent-closed-hook-sees-the-last-view-with-one-argument ()
+  "A (VIEW) closed hook still works and can see whether it is the last chat."
+  (let* ((hook-calls nil)
+         (emagent-session-closed-functions
+         (list (lambda (view)
+                 (push (list (equal (emagent-session-views (emagent-view-session view))
+                                    (list view))
+                             (buffer-live-p (current-buffer)))
+                       hook-calls)))))
+    (emagent-test-with-chat chat
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer (emagent--view-buffer (emagent-test-chat-view chat)))
+        (should (equal hook-calls '((t t))))))))
+
 (ert-deftest emagent-mode-hook-runs ()
   "`emagent-mode-hook' runs in the chat buffer."
   (let* ((seen nil)

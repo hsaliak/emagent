@@ -4,6 +4,11 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
 
 * 2026-12-14
 
+- Add public accessors for integrations: ~emagent-view-session~,
+  ~emagent-session-views~ and ~emagent-session-busy-p~.  The
+  ~emagent-session-created-functions~ and
+  ~emagent-session-closed-functions~ hooks still take one argument,
+  the view.
 - Add ~emagent-handoff~ (=h= in the chat menu and in ~emagent-command-map~)
   to hand a conversation over to another agent in the same directory.
   Choose an idle chat of the directory, or a new session of any agent in
