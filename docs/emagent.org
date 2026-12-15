@@ -383,6 +383,47 @@ the session, and =a= and =r= allow or reject a permission request on
 its line.  The buffer updates by itself, at most every
 =emagent-sessions-refresh-interval= seconds.
 
+* Herdr-core terminals
+:PROPERTIES:
+:DESCRIPTION: Show a session in a terminal that other clients can attach to.
+:END:
+
+=M-x emagent-herdr-mode= (a global minor mode) shows each chat's
+session in a herdr-core terminal when herdr-core's =hc= program is on
+=exec-path=.  A phone or another terminal client attached to herdr-core
+can then see the session.  The mode uses only public emagent hooks and
+the =emagent-acp-= API; nothing in the core of emagent loads it or
+calls =hc=.
+
+A terminal is started with =hc run=, named after the session, and left
+alone when a terminal process already shows the session (for example a
+session started on a phone).  What opens the session in its own
+terminal comes from two keys in the agent's entry in ~emagent-agents~:
+
+#+begin_src emacs-lisp
+("Grok" :command ("grok" "agent" "--leader" "stdio")
+        :resume-command ("grok" "--resume")
+        :open-sessions-file "~/.grok/active_sessions.json")
+#+end_src
+
+~:resume-command~ is a command list that opens the session in the
+agent's own terminal with the session id appended; ~:open-sessions-file~
+optionally names a JSON file of objects with ~session_id~ and ~pid~
+fields listing the sessions the agent's terminal processes have open.
+Only ~emagent-herdr-mode~ reads these two keys; the core of emagent
+ignores them.  An agent entry in ~emagent-agents~ may name an agent;
+the profile lint forbids agent names in other package files, including
+~emagent-herdr.el~.
+
+~emagent-herdr-labels~ is an alist of labels put on terminals the mode
+starts (a value may be a function of the session); by default each chat
+is filed under its directory name as a Herdrel group
+(~herdrel.group~) and a Herdr space and tab (~herdr.space~,
+~herdr.tab~).  When the last chat of an idle session dies, the terminal
+the mode started is closed (~emagent-herdr-close-on-detach~); a busy
+session keeps its terminal, which closes when the session does.  A
+terminal the mode did not start is never closed.
+
 * Chat keys in sections
 :PROPERTIES:
 :DESCRIPTION: Keys that depend on the section at point.
