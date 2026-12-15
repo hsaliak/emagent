@@ -51,6 +51,13 @@ TABLE maps a subcommand to (STATUS . OUTPUT).  Calls go to
   (seq-find (lambda (args) (equal (car args) subcommand))
             emagent-herdr-test--calls))
 
+(ert-deftest emagent-herdr-terminal-name-falls-back-when-agent-is-empty ()
+  "A terminal name falls back to emagent and never starts with a dash."
+  (should (equal (emagent-herdr--terminal-name "!!!" "abc12345")
+                 "emagent-abc12345"))
+  (should-not (string-prefix-p "-" (emagent-herdr--terminal-name "-" "abc12345")))
+  (should-not (string-prefix-p "-" (emagent-herdr--terminal-name "---" "abc12345"))))
+
 (ert-deftest emagent-herdr-ensure-starts-a-terminal ()
   "A session without a terminal gets one named after the agent and the id."
   (emagent-test-with-chat chat

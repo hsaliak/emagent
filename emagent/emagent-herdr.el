@@ -281,7 +281,8 @@ still get different names."
                  (replace-regexp-in-string
                   "[^a-z0-9._-]" ""
                   (downcase text)))))
-    (let* ((a (or (funcall clean agent) "emagent"))
+    (let* ((a (let ((trimmed (string-trim-left (funcall clean agent) "-+")))
+                (if (string-empty-p trimmed) "emagent" trimmed)))
            (i (funcall clean id))
            (room (max 0 (- 32 1 (length a))))
            (tail (substring i (max 0 (- (length i) (min 8 (length i) room))))))
