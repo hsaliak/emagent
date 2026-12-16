@@ -109,9 +109,6 @@ when the process ends.  The status is nil when it could not start."
            :connection-type 'pipe
            :noquery t
            :buffer buffer
-           :filter (lambda (_process chunk)
-                     (when (buffer-live-p buffer)
-                       (with-current-buffer buffer (insert chunk))))
            :sentinel (lambda (process _event)
                        (when (memq (process-status process) '(exit signal failed))
                          (funcall finish (process-exit-status process)))))
@@ -147,7 +144,7 @@ Each is a \"KEY=VALUE\" string; empty values and keys are left out."
     (nreverse labels)))
 
 (defun emagent-herdr--session-in-terminal-p (session entry)
-  "Return non-nil when a live terminal process already shows SESSION.
+  "Return non-nil when a live terminal process already has SESSION open.
 ENTRY is the agent registry plist."
   (when-let* ((file (plist-get entry :open-sessions-file))
               (path (expand-file-name file))
@@ -164,7 +161,7 @@ ENTRY is the agent registry plist."
                   object)))))
 
 (defun emagent-herdr--terminal-listed-p (object name)
-  "Return non-nil when the terminal list plist OBJECT holds NAME."
+  "Return non-nil when the terminal list plist OBJECT has a terminal NAME."
   (seq-some (lambda (terminal) (equal (plist-get terminal :name) name))
             (plist-get object :terminals)))
 
@@ -181,8 +178,9 @@ closes only while `emagent-herdr-close-on-detach' is non-nil."
                            (eq (emagent-acp-session-state session) 'closed))
                   (emagent-acp-session-unsubscribe session watch)
                   (remhash id emagent-herdr--watchers)
-                  (when emagent-herdr-close-on-detach
-                    (emagent-herdr--close session)))))
+                  (if emagent-herdr-close-on-detach
+                      (emagent-herdr--close session)
+                    (remhash id emagent-herdr--owned)))))
         (puthash id watch emagent-herdr--watchers)
         (emagent-acp-session-subscribe session watch)))))
 
@@ -200,13 +198,11 @@ SESSION owns the terminal it starts."
      (when (and (eql status 0)
                 (not (eq (emagent-acp-session-state session) 'closed)))
        (let* ((object (emagent-herdr--parse output))
-              (address (and (consp object) (plist-get object :address)))
-              (target (if (and (stringp address) (not (string-empty-p address)))
-                          address
-                        name))
-              (id (emagent-acp-session-id session)))
-         (puthash id target emagent-herdr--owned)
-         (emagent-herdr--watch session))))))
+              (address (and (consp object) (plist-get object :address))))
+         (emagent-herdr--adopt-terminal
+          session (if (and (stringp address) (not (string-empty-p address)))
+                      address
+                    name)))))))
 
 (defun emagent-herdr--terminal-argv-matches-p (output argv)
   "Return non-nil when `hc get' OUTPUT describes a terminal running ARGV."
@@ -224,23 +220,19 @@ SESSION owns the terminal it starts."
 HC is the herdr-core executable, DIRECTORY the working directory, ARGV
 the terminal command, and STATUS the exit status of `hc ls'."
   (when (eql status 0)
-    (let ((object (emagent-herdr--parse output)))
-      (cond
-       ((and (consp object)
-             (emagent-herdr--terminal-listed-p object name))
+    (if (emagent-herdr--terminal-listed-p (emagent-herdr--parse output) name)
         (emagent-herdr--hc
          hc (list "get" name)
          (lambda (status output)
            (when (and (eql status 0)
                       (emagent-herdr--terminal-argv-matches-p output argv))
-             (emagent-herdr--adopt-terminal session name)))))
-       (t
-        (emagent-herdr--run hc name directory argv
-                            (emagent-herdr--labels session)
-                            session))))))
+             (emagent-herdr--adopt-terminal session name))))
+      (emagent-herdr--run hc name directory argv
+                          (emagent-herdr--labels session)
+                          session))))
 
 (defun emagent-herdr--ensure (session)
-  "Start a herdr-core terminal for SESSION unless one already shows it."
+  "Start a herdr-core terminal for SESSION unless one exists for it."
   (when-let* ((hc (executable-find "hc"))
               (parts (emagent-herdr--agent-parts session))
               (agent (car parts))
