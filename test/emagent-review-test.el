@@ -228,6 +228,27 @@ Tool calls and thoughts are left out; Markdown is converted."
                      (buffer-string))))
         (kill-buffer buffer)))))
 
+(ert-deftest emagent-export-org-skips-echoed-prompts ()
+  "Export shows the prompt once when the agent echoes it back."
+  (cl-letf (((symbol-function 'emagent-agent)
+             (lambda (name) (and (equal name "fake") (list :echoes-prompt t)))))
+    (emagent-test-with-chat chat
+      (emagent-test--prompt chat "hello")
+      (emagent-test--update chat :sessionUpdate "user_message_chunk"
+                            :content (list :type "text" :text "hello"))
+      (emagent-test--say chat "answer\n")
+      (emagent-test--end-turn chat)
+      (let ((buffer (save-window-excursion
+                      (emagent-export-org (emagent-test-chat-view chat))
+                      (current-buffer))))
+        (unwind-protect
+            (with-current-buffer buffer
+              (should (string-search "** You\nhello\n** Assistant\nanswer\n"
+                                     (buffer-string)))
+              (goto-char (point-min))
+              (should (= (how-many "^\\*\\* You") 1)))
+          (kill-buffer buffer))))))
+
 ;;;; Handoff
 
 ;; A handoff is a plain text block, which every agent must accept, so

@@ -19,6 +19,22 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   the input is empty and into the prompt history, instead of losing it.
   The dead-buffer guard and the mention roots follow the option again,
   and ~emagent-delete-empty-session~ describes both values.
+- New option ~emagent-keep-busy-session~ (off by default) keeps a busy
+  session running after its last chat buffer dies, until its work ends,
+  before closing it.  Killing the last chat still asks first.  With the
+  default nil, the session closes as before, and killing asks only
+  while prompting or cancelling; loading does not ask.  A permission
+  request that arrives while no chat shows the session stays pending;
+  the echo area reports it and ~emagent-list-sessions~ lists the
+  session.
+- A failed ~session/load~ or ~session/resume~ now notifies state
+  subscribers after marking the session closed.
+- Do not show a prompt twice when the agent echoes it back as
+  ~user_message_chunk~, as Grok does while another client shows the same
+  session.  The agent entry opts in with ~:echoes-prompt~; the chat UI
+  holds only matching chunks without a ~messageId~ while the prompt runs.
+  A dropped echo is marked on the session, so a second chat, export,
+  handoff, refine and resend skip the duplicate prompt.
 
 * 2026-12-14
 
@@ -27,6 +43,9 @@ Notable changes to ~emagent~ and ~emagent-acp-client~.
   ~emagent-session-created-functions~ and
   ~emagent-session-closed-functions~ hooks still take one argument,
   the view.
+
+* 2026-12-14
+
 - New option ~emagent-create-session-on-first-prompt~ (off by default)
   creates a chat's session when the first prompt is sent, so a chat
   opened and closed without typing leaves no empty session in the agent's

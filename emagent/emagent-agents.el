@@ -25,7 +25,8 @@
     ;; is listed and can be resumed here, and both see the same turns.
     ("Grok" :command ("grok" "agent" "--leader" "stdio")
             :resume-command ("grok" "--resume")
-            :open-sessions-file "~/.grok/active_sessions.json"))
+            :open-sessions-file "~/.grok/active_sessions.json"
+            :echoes-prompt t))
   "The ACP agents that `emagent' can start.
 Each entry is (NAME . PLIST).  PLIST has `:command', a list of
 strings, and optionally `:environment', either a list of
@@ -38,11 +39,14 @@ the agent's own terminal with the session id appended, and
 `:open-sessions-file' names a JSON file of objects with `session_id'
 and `pid' fields listing sessions the agent's terminal processes have
 open.  Only `emagent-herdr-mode' reads these two keys; the core of
-emagent ignores them."
+emagent ignores them.  `:echoes-prompt', when non-nil, says the agent
+echoes a prompt back as a `user_message_chunk' without a `messageId';
+the chat hides that echo while the prompt runs."
   :type '(alist :key-type (string :tag "Name")
                 :value-type (plist :options ((:command (repeat string))
                                              (:resume-command (repeat string))
                                              (:open-sessions-file string)
+                                             (:echoes-prompt boolean)
                                              (:environment (choice (repeat string)
                                                                   function)))))
   :group 'emagent)
