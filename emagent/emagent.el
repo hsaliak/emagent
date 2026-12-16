@@ -392,7 +392,7 @@ OBJECT is a session or connection."
   (emagent--session-views session))
 
 (defun emagent-view-session (view)
-  "Return the session VIEW shows, or nil."
+  "Return the session that VIEW displays, or nil."
   (and (emagent--view-p view) (emagent--view-session view)))
 
 (defun emagent-session-busy-p (session)
@@ -458,7 +458,7 @@ The session states are `prompting', `cancelling' and `loading'."
       (_ (emagent--update-mode-line view)))))
 
 (defun emagent--echoes-prompt-p (connection)
-  "Return non-nil when the agent of CONNECTION echoes our prompt back."
+  "Return non-nil when the agent of CONNECTION repeats our prompt back."
   (when-let* ((name (emagent-acp-connection-name connection)))
     (plist-get (emagent-agent name) :echoes-prompt)))
 
@@ -468,13 +468,12 @@ The session states are `prompting', `cancelling' and `loading'."
         (emagent--view-echo-held view) nil))
 
 (defun emagent--echo-start (view text)
-  "Prepare to hold an echo of TEXT in VIEW, when the agent echoes prompts."
-  (if (and (stringp text)
-           (not (string-empty-p text))
-           (emagent--echoes-prompt-p (emagent--view-connection view)))
-      (setf (emagent--view-echo-remaining view) text
-            (emagent--view-echo-held view) nil)
-    (emagent--echo-reset view)))
+  "Prepare to hold back an echo of the prompt TEXT in VIEW, if one comes."
+  (emagent--echo-reset view)
+  (when (and (stringp text)
+             (not (string-empty-p text))
+             (emagent--echoes-prompt-p (emagent--view-connection view)))
+    (setf (emagent--view-echo-remaining view) text)))
 
 (defun emagent--echo-release (view)
   "Show the echoed-prompt chunks held in VIEW, then stop holding."
@@ -497,14 +496,14 @@ The session states are `prompting', `cancelling' and `loading'."
   "Return non-nil when MESSAGE is an echoed prompt of SESSION."
   (and message (memq message (emagent--plist session :emagent-echoes))))
 
-(defun emagent--mark-echoed (session changes)
-  "Mark the message entries of CHANGES as echoed prompts of SESSION."
-  (dolist (change changes)
-    (let ((entry (plist-get change :entry)))
-      (when (and entry
-                 (not (memq entry (emagent--plist session :emagent-echoes))))
-        (emagent--plist-put session :emagent-echoes
-                            (cons entry (emagent--plist session :emagent-echoes)))))))
+(defun emagent--mark-echoed (session batch)
+  "Mark each message entry in BATCH as an echo in SESSION."
+  (let ((echoes (emagent--plist session :emagent-echoes)))
+    (dolist (change batch)
+      (let ((entry (plist-get change :entry)))
+        (when (and entry (not (memq entry echoes)))
+          (push entry echoes))))
+    (emagent--plist-put session :emagent-echoes echoes)))
 
 (defun emagent--echo-hold (view change)
   "Hold CHANGE while it matches the echoed prompt of VIEW.
@@ -535,16 +534,15 @@ chunks held so far and return nil."
 
 (defun emagent--on-change (view session change)
   "Queue the rendering of CHANGE of SESSION in VIEW."
-  (cond
-   ((and (emagent--view-echo-remaining view)
-         (emagent--echo-change-p session change))
-    (unless (emagent--echo-hold view change)
-      (emagent--render-change view change)))
-   (t
-    (when (and (emagent--view-echo-remaining view)
-               (emagent--echo-visible-change-p change))
-      (emagent--echo-release view))
-    (emagent--render-change view change))))
+  (let ((holding (emagent--view-echo-remaining view)))
+    (cond
+     ((and holding (emagent--echo-change-p session change))
+      (unless (emagent--echo-hold view change)
+        (emagent--render-change view change)))
+     (t
+      (when (and holding (emagent--echo-visible-change-p change))
+        (emagent--echo-release view))
+      (emagent--render-change view change)))))
 
 (defun emagent--mark-unseen (view)
   "Mark VIEW as new unless a window displays it."
@@ -2194,19 +2192,28 @@ until the work ends when `emagent-keep-busy-session' is non-nil."
         (emagent-acp-session-subscribe session watch)))
     t))
 
+(defun emagent--close-session (session)
+  "Stop the terminals of SESSION and close it, or delete it when it is empty."
+  (emagent-acp-terminal-release-session session)
+  (emagent-acp-session-close
+   session :delete (and emagent-delete-empty-session
+                        (emagent--empty-session-p session))))
+
+(defun emagent--release-connection (connection)
+  "Disconnect CONNECTION when no chat or session is left on it, then refresh."
+  ;; Disconnecting runs the exit handler, `emagent--exited', which
+  ;; drops the connection from `emagent--connections'.
+  (when (and (null (emagent--plist connection :emagent-views))
+             (null (emagent-acp-connection-session-list connection)))
+    (emagent-acp-disconnect connection))
+  (run-hooks 'emagent--sessions-changed-hook)
+  (emagent--update-global-mode-line))
+
 (defun emagent--close-idle-session (session)
-  "Close SESSION after its last chat left, and disconnect unused CONNECTION."
+  "Close SESSION after its last chat left, and disconnect an unused connection."
   (when (null (emagent--session-views session))
-    (let ((connection (emagent-acp-session-connection session)))
-      (emagent-acp-terminal-release-session session)
-      (emagent-acp-session-close
-       session :delete (and emagent-delete-empty-session
-                            (emagent--empty-session-p session)))
-      (when (and (null (emagent--plist connection :emagent-views))
-                 (null (emagent-acp-connection-session-list connection)))
-        (emagent-acp-disconnect connection))
-      (run-hooks 'emagent--sessions-changed-hook)
-      (emagent--update-global-mode-line))))
+    (emagent--close-session session)
+    (emagent--release-connection (emagent-acp-session-connection session))))
 
 (defun emagent--detach (view)
   "Stop VIEW: unsubscribe, and release its session and connection when unused.
@@ -2232,23 +2239,14 @@ deletes it when it is empty (`emagent--empty-session-p')."
       ;; The last view stops the terminals, then closes the session;
       ;; closing a closed session does nothing.  A busy session is kept
       ;; until its work ends when `emagent-keep-busy-session' is non-nil.
-      (unless (emagent--session-views session)
-        (unless (emagent--keep-busy-session session)
-          (emagent-acp-terminal-release-session session)
-          (emagent-acp-session-close
-           session :delete (and emagent-delete-empty-session
-                                (emagent--empty-session-p session)))))
+      (unless (or (emagent--session-views session)
+                  (emagent--keep-busy-session session))
+        (emagent--close-session session))
       ;; A second detach must not run `emagent-session-closed-functions' again.
       (setf (emagent--view-session view) nil))
     (emagent--plist-put connection :emagent-views
                         (delq view (emagent--plist connection :emagent-views)))
-    ;; Disconnecting runs the exit handler, `emagent--exited', which
-    ;; drops the connection from `emagent--connections'.
-    (when (and (null (emagent--plist connection :emagent-views))
-               (null (emagent-acp-connection-session-list connection)))
-      (emagent-acp-disconnect connection))
-    (run-hooks 'emagent--sessions-changed-hook)
-    (emagent--update-global-mode-line)))
+    (emagent--release-connection connection)))
 
 (defun emagent--kill-buffer ()
   "Detach the view of this buffer."
