@@ -226,6 +226,13 @@ with `*'."
     (format "%s%s ❯ " (emagent-acp-connection-name (emagent--view-connection view))
             (if (memq policy '(nil ask)) "" (format "[%s]" policy)))))
 
+(defcustom emagent-send-on-return t
+  "Non-nil means RET in the input sends the prompt, as in a shell.
+The newline keys of `emagent-mode-map' then add a line.  When nil, RET
+adds a line and only \\[emagent-send] sends."
+  :type 'boolean
+  :group 'emagent)
+
 (defcustom emagent-placeholder 'default
   "Hint shown after the prompt while the input is empty.
 The value `default' builds it from `emagent-send-on-return'; nil shows none."
@@ -261,13 +268,6 @@ moved into the transcript to read stays where it is."
   "Ask before RET or \\[emagent-send] sends an input of more lines than this.
 nil never asks.  It guards against sending a large paste by accident."
   :type '(choice (const :tag "Never ask" nil) integer)
-  :group 'emagent)
-
-(defcustom emagent-send-on-return t
-  "Non-nil means RET in the input sends the prompt, as in a shell.
-The newline keys of `emagent-mode-map' then add a line.  When nil, RET
-adds a line and only \\[emagent-send] sends."
-  :type 'boolean
   :group 'emagent)
 
 (defface emagent-header-dim '((t :inherit shadow))
@@ -333,6 +333,12 @@ echoed user chunk, or nil.")
 
 (defvar-local emagent--buffer-view nil
   "The view of this chat buffer.")
+
+(defvar emagent--touched nil
+  "The lowest position that the current render changed, or nil.")
+
+(defvar-local emagent--history-index nil
+  "The position in `emagent-history' of the input, or nil.")
 
 (defvar-local emagent--on-session nil
   "Function called with the view when its session is ready, or nil.")
@@ -1987,9 +1993,6 @@ read-only; type the next prompt below it and send it with
 
 ;;;; The input area
 
-(defvar emagent--touched nil
-  "The lowest position that the current render changed, or nil.")
-
 (defun emagent--touch (position)
   "Note that the current render changed the text from POSITION."
   (setq emagent--touched (min position (or emagent--touched position))))
@@ -2031,9 +2034,6 @@ them as you type."
                     nil nil (and (not (string-search "\n" input)) input))))
       (emagent--set-input view choice)
       (setq emagent--history-index nil))))
-
-(defvar-local emagent--history-index nil
-  "The position in `emagent-history' of the input, or nil.")
 
 (defun emagent-previous-prompt (n)
   "Replace the input with the Nth previous prompt of the history.
