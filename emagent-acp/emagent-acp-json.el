@@ -1,4 +1,4 @@
-;;; emagent-acp-json.el --- JSON helpers for emagent-acp-client -*- lexical-binding: t; -*-
+;;; emagent-acp-json.el --- JSON helpers for emagent-acp -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 

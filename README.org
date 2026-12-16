@@ -24,9 +24,9 @@ Install emagent with use-package. You need Emacs 30 or later and an
 [[*Agents][ACP agent]]. Put this in your init file:
 
 #+begin_src emacs-lisp
-(use-package emagent-acp-client
+(use-package emagent-acp
   :vc (:url "https://github.com/hsaliak/emagent"
-       :lisp-dir "emagent-acp-client" :rev :newest))
+       :lisp-dir "emagent-acp" :rev :newest))
 
 (use-package emagent
   :vc (:url "https://github.com/hsaliak/emagent"
@@ -39,7 +39,7 @@ Install emagent with use-package. You need Emacs 30 or later and an
 #+end_src
 
 The repository holds two packages, so there are two forms: the
-protocol library ~emagent-acp-client~ first, then ~emagent~.
+protocol library ~emagent-acp~ first, then ~emagent~.
 ~:rev :newest~ installs the latest commit. Update later with
 ~M-x package-vc-upgrade~.
 
@@ -50,8 +50,8 @@ evaluate this once instead:
 
 #+begin_src emacs-lisp
 (package-vc-install
- '(emagent-acp-client :url "https://github.com/hsaliak/emagent"
-                      :lisp-dir "emagent-acp-client"))
+ '(emagent-acp :url "https://github.com/hsaliak/emagent"
+               :lisp-dir "emagent-acp"))
 (package-vc-install
  '(emagent :url "https://github.com/hsaliak/emagent"
            :lisp-dir "emagent" :doc "docs/emagent.org"))
@@ -70,7 +70,7 @@ git clone https://github.com/hsaliak/emagent.git ~/src/emacs-emagent
 #+end_src
 
 #+begin_src emacs-lisp
-(add-to-list 'load-path "~/src/emacs-emagent/emagent-acp-client")
+(add-to-list 'load-path "~/src/emacs-emagent/emagent-acp")
 (add-to-list 'load-path "~/src/emacs-emagent/emagent")
 (require 'emagent)
 #+end_src
@@ -203,7 +203,7 @@ make live AGENT=claude   # opt-in tests against a real agent
 #+end_src
 
 The repository contains the ~emagent~ UI and the
-~emagent-acp-client~ library. See [[file:AGENTS.md][AGENTS.md]] for contributor
+~emagent-acp~ library. See [[file:AGENTS.md][AGENTS.md]] for contributor
 instructions and the [[file:docs/README.org][docs index]] for developer references.
 
 * License

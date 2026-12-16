@@ -15,7 +15,7 @@
 (require 'cl-lib)
 (require 'benchmark)
 (require 'emagent-acp-rpc)
-(require 'emagent-acp-client)
+(require 'emagent-acp)
 (require 'emagent-acp-terminal)
 (require 'emagent)
 

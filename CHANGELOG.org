@@ -1,6 +1,18 @@
 #+title: Changelog
 
-Notable changes to ~emagent~ and ~emagent-acp-client~.
+Notable changes to ~emagent~ and ~emagent-acp~.
+
+* 2026-12-16
+
+- Rename the package ~emagent-acp-client~ to ~emagent-acp~, so that every
+  file name starts with the package name, as MELPA requires.  The
+  directory is now =emagent-acp/=, the main file is =emagent-acp.el=,
+  and the feature is ~emagent-acp~: use ~(require 'emagent-acp)~,
+  ~(emagent-acp "0.1.0")~ in ~Package-Requires~, and =emagent-acp= in a
+  ~load-path~ or ~:lisp-dir~ setting.  The symbol prefix ~emagent-acp-~
+  and every function and variable name are unchanged, apart from the
+  ~clientInfo~ name that the client sends in ~initialize~, which is now
+  ~emagent-acp~.
 
 * 2026-12-15
 

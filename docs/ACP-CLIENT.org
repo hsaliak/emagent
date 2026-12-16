@@ -49,7 +49,7 @@ Client request:
     "session":{"configOptions":{"boolean":{}}},
     "plan":{}
   },
-  "clientInfo":{"name":"emagent-acp-client","title":"Emacs emagent","version":"0.1.0"}}}
+  "clientInfo":{"name":"emagent-acp","title":"Emacs emagent","version":"0.1.0"}}}
 #+end_src
 
 - Advertise a capability only when we implement it. An omitted capability

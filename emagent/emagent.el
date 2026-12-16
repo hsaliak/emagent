@@ -4,7 +4,7 @@
 ;; Version: 0.1.0
 ;; URL: https://github.com/hsaliak/emagent
 ;; Keywords: tools, processes, outlines
-;; Package-Requires: ((emacs "29.1") (emagent-acp-client "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (emagent-acp "0.1.0"))
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
@@ -23,7 +23,7 @@
 ;; is no current session: every command acts on the view of the buffer
 ;; where it runs, and every callback gets its view or session.
 ;;
-;; This file uses only the public API of `emagent-acp-client'.
+;; This file uses only the public API of `emagent-acp'.
 
 ;;; Code:
 
@@ -35,7 +35,7 @@
 (require 'org)
 (require 'project)
 (require 'url-util)
-(require 'emagent-acp-client)
+(require 'emagent-acp)
 (require 'emagent-acp-fs)
 (require 'emagent-acp-terminal)
 (require 'emagent-agents)

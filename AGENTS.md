@@ -9,7 +9,7 @@ There are two Emacs packages in one repository:
 
 | Package | Files | Prefix | Role |
 |---|---|---|---|
-| `emagent-acp-client` | `emagent-acp-client/emagent-acp-*.el` | `emagent-acp-` | The ACP v1 client library. JSON-RPC over stdio, sessions, prompt turns, permissions, and `fs/*` and `terminal/*` providers. It has **no UI**. |
+| `emagent-acp` | `emagent-acp/emagent-acp-*.el` | `emagent-acp-` | The ACP v1 client library. JSON-RPC over stdio, sessions, prompt turns, permissions, and `fs/*` and `terminal/*` providers. It has **no UI**. |
 | `emagent` | `emagent/emagent*.el` | `emagent-` | The chat experience in Org buffers. It is built only on the public `emagent-acp-` API. |
 
 The target agents are claude-agent-acp, codex-acp, and agy (`agy acp`).

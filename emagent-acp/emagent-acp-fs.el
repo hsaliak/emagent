@@ -1,4 +1,4 @@
-;;; emagent-acp-fs.el --- fs/* provider for emagent-acp-client -*- lexical-binding: t; -*-
+;;; emagent-acp-fs.el --- fs/* provider for emagent-acp -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -198,7 +198,7 @@ Shared by the fs and terminal providers."
                                        (error-message-string err)))))))
           (apply reply answer))))))
 
-(declare-function emagent-acp-connection-sessions "emagent-acp-client")
+(declare-function emagent-acp-connection-sessions "emagent-acp")
 
 (defun emagent-acp-fs-handlers ()
   "Return the request handlers plist for the fs provider."

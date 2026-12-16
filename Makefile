@@ -5,10 +5,10 @@ AGENT ?= claude
 RECORD ?=
 
 # Two packages, one directory each (README, "Install").
-LISP := $(wildcard emagent-acp-client/*.el emagent/*.el)
+LISP := $(wildcard emagent-acp/*.el emagent/*.el)
 TESTS := $(wildcard test/*-test.el)
 TOOLS := tools/emagent-complexity.el
-BATCH := $(EMACS) -Q --batch -L emagent-acp-client -L emagent -L test \
+BATCH := $(EMACS) -Q --batch -L emagent-acp -L emagent -L test \
 	--eval '(setq load-prefer-newer t)'
 
 .PHONY: all compile lint lint-deps complexity test bench live manual clean
@@ -57,4 +57,4 @@ docs/emagent.info: docs/emagent.org
 	  (find-file \"docs/emagent.org\") (org-texinfo-export-to-info))"
 
 clean:
-	rm -f emagent-acp-client/*.elc emagent/*.elc test/*.elc
+	rm -f emagent-acp/*.elc emagent/*.elc test/*.elc

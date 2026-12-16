@@ -23,7 +23,7 @@
 (defun emagent-profile-test--package-files ()
   "Return the package source files, without tests."
   (let ((root (expand-file-name ".." emagent-test-dir)))
-    (append (directory-files (expand-file-name "emagent-acp-client" root) t "\\.el\\'")
+    (append (directory-files (expand-file-name "emagent-acp" root) t "\\.el\\'")
             (directory-files (expand-file-name "emagent" root) t "\\.el\\'"))))
 
 (defun emagent-profile-test--hits (file regexp)

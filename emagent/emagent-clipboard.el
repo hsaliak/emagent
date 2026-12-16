@@ -23,7 +23,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 'emagent-acp-client)
+(require 'emagent-acp)
 
 (defcustom emagent-image-directory (locate-user-emacs-file "emagent/images/")
   "Directory where pasted clipboard images are saved."

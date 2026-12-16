@@ -1,4 +1,4 @@
-;;; emagent-acp-terminal.el --- terminal/* provider for emagent-acp-client -*- lexical-binding: t; -*-
+;;; emagent-acp-terminal.el --- terminal/* provider for emagent-acp -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -25,7 +25,7 @@
 (require 'emagent-acp-session)
 (require 'emagent-acp-fs)
 
-(declare-function emagent-acp-connection-sessions "emagent-acp-client")
+(declare-function emagent-acp-connection-sessions "emagent-acp")
 
 (defcustom emagent-acp-terminal-default-limit (* 1024 1024)
   "Output byte limit for a terminal that does not set `outputByteLimit'."
