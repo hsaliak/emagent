@@ -29,7 +29,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'emagent)
-(require 'emagent-acp-client)
+(require 'emagent-acp)
 (require 'emagent-acp-json)
 (require 'emagent-agents)
 

@@ -18,7 +18,7 @@
   "Return the directories of the two packages."
   (let ((root (expand-file-name ".." emagent-test-dir)))
     (mapcar (lambda (name) (expand-file-name name root))
-            '("emagent-acp-client" "emagent"))))
+            '("emagent-acp" "emagent"))))
 
 (defun emagent-compile-test--problem (emacs directory dirs file)
   "Compile FILE alone with EMACS, writing output to DIRECTORY.

@@ -1,4 +1,4 @@
-;;; emagent-acp-client-test.el --- Tests for emagent-acp-client -*- lexical-binding: t; -*-
+;;; emagent-acp-test.el --- Tests for emagent-acp -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -12,7 +12,7 @@
 
 (require 'ert)
 (require 'emagent-test-helpers)
-(require 'emagent-acp-client)
+(require 'emagent-acp)
 
 ;;;; Helpers
 
@@ -767,6 +767,6 @@ Return the session."
                          '("list files" "Let me check.\n" "completed" "Done."))))
       (emagent-acp-disconnect connection))))
 
-(provide 'emagent-acp-client-test)
+(provide 'emagent-acp-test)
 
-;;; emagent-acp-client-test.el ends here
+;;; emagent-acp-test.el ends here

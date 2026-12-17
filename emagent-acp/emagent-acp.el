@@ -1,4 +1,4 @@
-;;; emagent-acp-client.el --- Agent Client Protocol (ACP) client -*- lexical-binding: t; -*-
+;;; emagent-acp.el --- Agent Client Protocol (ACP) client -*- lexical-binding: t; -*-
 
 ;; Author: hsaliak
 ;; Version: 0.1.0
@@ -48,7 +48,7 @@
   "The ACP protocol version that this client implements.")
 
 (defconst emagent-acp-client-version "0.1.0"
-  "The version of emagent-acp-client.")
+  "The version of emagent-acp.")
 
 (define-error 'emagent-acp-unsupported "The agent does not support this")
 
@@ -192,7 +192,7 @@ Return the connection at once; it is `starting' until ON-READY."
      (emagent-acp-connection-rpc connection) "initialize"
      (list :protocolVersion emagent-acp-protocol-version
            :clientCapabilities caps
-           :clientInfo (list :name "emagent-acp-client" :title "Emacs"
+           :clientInfo (list :name "emagent-acp" :title "Emacs"
                              :version emagent-acp-client-version))
      :on-success
      (lambda (result)
@@ -773,6 +773,6 @@ when the agent answers the prompt (normally with `cancelled')."
     (emagent-acp--notify session (list :type 'state))
     t))
 
-(provide 'emagent-acp-client)
+(provide 'emagent-acp)
 
-;;; emagent-acp-client.el ends here
+;;; emagent-acp.el ends here

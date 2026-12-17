@@ -8,10 +8,8 @@
 ;; line, and package-lint when it is installed.  It exits non-zero on
 ;; any warning.  `make lint-deps' installs package-lint into .lint/.
 ;;
-;; The repository holds two packages, so each file is linted against
-;; the main file of its own package.  The package `emagent-acp-client'
-;; uses the symbol prefix `emagent-acp-' (docs/technical_architecture.org), which
-;; package-lint accepts through a prefix mapping.
+;; The repository holds two packages, `emagent-acp' and `emagent', so
+;; each file is linted against the main file of its own package.
 
 ;;; Code:
 
@@ -25,8 +23,8 @@
 
 (defun emagent-lint--main-file (file)
   "Return the main file of the package that FILE belongs to."
-  (let ((package (if (string-prefix-p "emagent-acp-" (file-name-nondirectory file))
-                     "emagent-acp-client"
+  (let ((package (if (string-match-p "\\`emagent-acp[-.]" (file-name-nondirectory file))
+                     "emagent-acp"
                    "emagent")))
     (expand-file-name (concat package "/" package ".el") emagent-lint--root)))
 
@@ -44,16 +42,12 @@
       (nreverse problems))))
 
 (defvar package-lint-main-file)
-(defvar package-lint--allowed-prefix-mappings)
 (declare-function package-lint-buffer "package-lint")
 
 (defun emagent-lint--package-lint (file)
   "Return the package-lint problems of FILE as strings."
   (with-current-buffer (find-file-noselect file)
-    (let ((package-lint-main-file (emagent-lint--main-file file))
-          (package-lint--allowed-prefix-mappings
-           (cons '("emagent-acp-client" . ("emagent-acp-" "emagent-acp"))
-                 package-lint--allowed-prefix-mappings)))
+    (let ((package-lint-main-file (emagent-lint--main-file file)))
       (mapcar (lambda (issue) (format "%s:%d: %s" file (car issue) (nth 3 issue)))
               (package-lint-buffer)))))
 
@@ -74,10 +68,10 @@
     (if (not (require 'package-lint nil t))
         (message "package-lint is not installed; run `make lint-deps'.  Only checkdoc ran.")
       ;; The packages are not in an archive, so package-lint cannot
-      ;; see that `emagent' may depend on `emagent-acp-client'.
+      ;; see that `emagent' may depend on `emagent-acp'.
       (let ((package-archive-contents
-             (cons (list 'emagent-acp-client
-                         (package-desc-create :name 'emagent-acp-client :version '(0 1 0)))
+             (cons (list 'emagent-acp
+                         (package-desc-create :name 'emagent-acp :version '(0 1 0)))
                    (bound-and-true-p package-archive-contents))))
         (dolist (file files)
           (setq problems (append problems (emagent-lint--package-lint file))))))

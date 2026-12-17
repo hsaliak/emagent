@@ -31,9 +31,9 @@ Install emagent with use-package.  It needs Emacs 30 or later and
 access to an ACP agent (see Agents).  Put this in your init file:
 
 #+begin_src emacs-lisp
-(use-package emagent-acp-client
+(use-package emagent-acp
   :vc (:url "https://github.com/hsaliak/emagent"
-       :lisp-dir "emagent-acp-client" :rev :newest))
+       :lisp-dir "emagent-acp" :rev :newest))
 
 (use-package emagent
   :vc (:url "https://github.com/hsaliak/emagent"
@@ -46,7 +46,7 @@ access to an ACP agent (see Agents).  Put this in your init file:
 #+end_src
 
 The repository at =https://github.com/hsaliak/emagent= holds two
-packages: ~emagent-acp-client~, the protocol library, and ~emagent~,
+packages: ~emagent-acp~, the protocol library, and ~emagent~,
 the chat.  The client comes first, because ~emagent~ requires it.  The
 ~:vc~ keyword installs each from Git.  ~:rev :newest~ installs the
 latest commit; without it, use-package installs the commit of the last
@@ -65,8 +65,8 @@ key bindings.
 
 #+begin_src emacs-lisp
 (package-vc-install
- '(emagent-acp-client :url "https://github.com/hsaliak/emagent"
-                      :lisp-dir "emagent-acp-client"))
+ '(emagent-acp :url "https://github.com/hsaliak/emagent"
+               :lisp-dir "emagent-acp"))
 (package-vc-install
  '(emagent :url "https://github.com/hsaliak/emagent"
            :lisp-dir "emagent" :doc "docs/emagent.org"))
@@ -85,7 +85,7 @@ git clone https://github.com/hsaliak/emagent.git ~/src/emacs-emagent
 #+end_src
 
 #+begin_src emacs-lisp
-(add-to-list 'load-path "~/src/emacs-emagent/emagent-acp-client")
+(add-to-list 'load-path "~/src/emacs-emagent/emagent-acp")
 (add-to-list 'load-path "~/src/emacs-emagent/emagent")
 (require 'emagent)
 #+end_src

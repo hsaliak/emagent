@@ -26,19 +26,20 @@
 (ert-deftest emagent-package-layout-and-headers ()
   "Each package has its own directory and a main file with full headers."
   (pcase-dolist (`(,package . ,requires)
-                 '(("emagent-acp-client" . ((emacs "29.1")))
-                   ("emagent" . ((emacs "29.1") (emagent-acp-client "0.1.0")))))
+                 '(("emagent-acp" . ((emacs "29.1")))
+                   ("emagent" . ((emacs "29.1") (emagent-acp "0.1.0")))))
     (let ((main (expand-file-name (concat package ".el") (emagent-package-test--dir package))))
       (should (file-exists-p main))
       (lm-with-file main
         (should (lm-header "Version"))
         (should (lm-header "URL"))
         (should (equal (car (read-from-string (lm-header "Package-Requires"))) requires))))
-    ;; Every file of a directory belongs to its package by prefix.
+    ;; Every file of a directory is named PACKAGE.el or PACKAGE-MODULE.el,
+    ;; as MELPA requires.
     (dolist (file (directory-files (emagent-package-test--dir package) nil "\\.el\\'"))
-      (should (string-prefix-p (if (equal package "emagent") "emagent" "emagent-acp-") file))
+      (should (string-match-p (format "\\`%s[-.]" package) file))
       (when (equal package "emagent")
-        (should-not (string-prefix-p "emagent-acp-" file))))))
+        (should-not (string-match-p "\\`emagent-acp[-.]" file))))))
 
 (ert-deftest emagent-package-autoloads-cost-nothing ()
   "Loading the autoloads defines the commands and loads no package code."
@@ -47,14 +48,14 @@
          (code
           `(progn
              (require 'loaddefs-gen)
-             (dolist (dir ',(list (emagent-package-test--dir "emagent-acp-client")
+             (dolist (dir ',(list (emagent-package-test--dir "emagent-acp")
                                   (emagent-package-test--dir "emagent")))
                (let ((file (expand-file-name
                             (concat (file-name-nondirectory dir) "-autoloads.el") ,out)))
                  (loaddefs-generate dir file)
                  (add-to-list 'load-path dir)
                  (load file nil t)))
-             (princ (format "%S" (list (featurep 'emagent) (featurep 'emagent-acp-client)
+             (princ (format "%S" (list (featurep 'emagent) (featurep 'emagent-acp)
                                        (featurep 'org) (length (process-list))
                                        (and (fboundp 'emagent) (autoloadp (symbol-function 'emagent)))
                                        (commandp 'emagent-refine)

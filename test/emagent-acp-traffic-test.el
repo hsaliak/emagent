@@ -11,7 +11,7 @@
 
 (require 'ert)
 (require 'emagent-test-helpers)
-(require 'emagent-acp-client)
+(require 'emagent-acp)
 (require 'emagent-acp-traffic)
 
 (defmacro emagent-traffic-test-with-file (var &rest body)

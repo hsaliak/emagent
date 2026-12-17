@@ -12,7 +12,7 @@
 
 (require 'ert)
 (require 'emagent-test-helpers)
-(require 'emagent-acp-client)
+(require 'emagent-acp)
 (require 'emagent-acp-fs)
 (require 'emagent-acp-terminal)
 

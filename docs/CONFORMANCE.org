@@ -21,7 +21,7 @@ loss and record it in the matrix below. We do not add a workaround.
    A lint test enforces this. It greps the ~*.el~ files for ~claude~,
    ~codex~, ~agy~, ~antigravity~, ~gemini~, and ~_meta~. Only
    the registry file and the test may contain them.
-4. *One normalization boundary.* The reducer in ~emagent-acp-client~
+4. *One normalization boundary.* The reducer in ~emagent-acp~
    turns wire messages into one canonical session model. The renderers and
    commands see only that model. The model has no field that depends on
    the agent.

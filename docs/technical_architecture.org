@@ -32,8 +32,8 @@ contributors are in ~/AGENTS.md~. The protocol rules are in
  +------------------------------+------------------------------+
                                 | public API only (no `--` names)
  +------------------------------v------------------------------+
- | emagent-acp-client (library, prefix emagent-acp-, no UI)    |
- |   emagent-acp-client.el   connections, sessions, prompt     |
+ | emagent-acp (library, prefix emagent-acp-, no UI)           |
+ |   emagent-acp.el          connections, sessions, prompt     |
  |                           turns, capability gates           |
  |   emagent-acp-session.el  the session model and its reducer |
  |   emagent-acp-rpc.el      JSON-RPC 2.0 transport            |
@@ -48,7 +48,7 @@ contributors are in ~/AGENTS.md~. The protocol rules are in
 
 The two packages live in separate directories so that
 ~package-vc-install~ with ~:lisp-dir~ compiles and installs exactly one
-of them. ~emagent~ requires ~emagent-acp-client~. The library never
+of them. ~emagent~ requires ~emagent-acp~. The library never
 requires Org, a window or a UI buffer, so another front end (an
 orchestrator, a batch script) can use it alone.
 
@@ -178,7 +178,7 @@ The change plist has a ~:type~ such as ~message-new~, ~message-append~,
 ~turn-end~, ~state~, ~usage~, ~config~, ~mode~, ~commands~ or ~info~.
 Views use it to decide what to redraw.
 
-** 4.4 Connection and session API (~emagent-acp-client~)
+** 4.4 Connection and session API (~emagent-acp~)
 
 - ~emagent-acp-connect~ starts the process and sends ~initialize~ with
   only the capabilities that the code implements (~fs~ and ~terminal~ only
