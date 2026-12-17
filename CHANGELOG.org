@@ -13,9 +13,6 @@ Notable changes to ~emagent~ and ~emagent-acp~.
   ~emagent-acp~ in your ~use-package~ form, ~:lisp-dir~ or ~load-path~,
   remove the old package, and upgrade ~emagent~.  The README section
   "Upgrading from emagent-acp-client" has the steps.
-
-* 2026-12-16
-
 - Fix the render reset when ~emagent.el~ is compiled by itself, as
   MELPA and native compilation do.  ~emagent--touched~ was declared
   after the ~let~ that binds it, so the binding was lexical and the
