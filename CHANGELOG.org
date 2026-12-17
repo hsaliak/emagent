@@ -4,158 +4,103 @@ Notable changes to ~emagent~ and ~emagent-acp~.
 
 * 2026-12-16
 
-- Rename the package ~emagent-acp-client~ to ~emagent-acp~, so that every
-  file name starts with the package name, as MELPA requires.  The
-  directory is now =emagent-acp/=, the main file is =emagent-acp.el=,
-  and the feature is ~emagent-acp~: use ~(require 'emagent-acp)~,
-  ~(emagent-acp "0.1.0")~ in ~Package-Requires~, and =emagent-acp= in a
-  ~load-path~ or ~:lisp-dir~ setting.  The symbol prefix ~emagent-acp-~
-  and every function and variable name are unchanged, apart from the
-  ~clientInfo~ name that the client sends in ~initialize~, which is now
-  ~emagent-acp~.
+- *Upgrading:* the library ~emagent-acp-client~ is now ~emagent-acp~, so
+  every file name starts with the package name, as MELPA requires.
+  The directory is =emagent-acp/=, the main file is =emagent-acp.el=,
+  and the feature is ~emagent-acp~.  Names with the prefix ~emagent-acp-~
+  are unchanged, but the ~clientInfo~ name sent in ~initialize~ is now
+  ~emagent-acp~.  To upgrade, rename ~emagent-acp-client~ to
+  ~emagent-acp~ in your ~use-package~ form, ~:lisp-dir~ or ~load-path~,
+  remove the old package, and upgrade ~emagent~.  The README section
+  "Upgrading from emagent-acp-client" has the steps.
 
 * 2026-12-15
 
-- Add an optional ~emagent-herdr-mode~ integration: with herdr-core's
-  ~hc~ on ~exec-path~, a chat's session appears in a herdr-core terminal
-  so a terminal client such as a phone lists it.  The mode runs ~hc~
-  asynchronously, uses only public emagent hooks and the =emagent-acp-=
-  API, and reads ~:resume-command~ and ~:open-sessions-file~ from the
-  agent entry in ~emagent-agents~.  ~emagent-herdr-labels~ labels the
-  terminals it starts; the terminal emagent started closes when the last
-  chat leaves an idle session (~emagent-herdr-close-on-detach~), or when
-  a busy session ends.  Load it with ~(emagent-herdr-mode 1)~; nothing in
-  ~emagent~ itself requires herdr.
+- Add an optional ~emagent-herdr-mode~ (herdr-core's ~hc~ must be on
+  ~exec-path~): a chat's session appears in a herdr-core terminal, so a
+  terminal client such as a phone lists it.  It uses only public hooks,
+  and ~emagent-herdr-labels~ and ~emagent-herdr-close-on-detach~ tune it.
+  Nothing in ~emagent~ requires it.
+- Add the agent-entry keys ~:resume-command~, ~:open-sessions-file~ and
+  ~:echoes-prompt~ to ~emagent-agents~.  ~:echoes-prompt~ drops a prompt
+  that the agent echoes back as ~user_message_chunk~ without a
+  ~messageId~ (Grok does while another client shows the session), also
+  in a second chat, export, handoff and refine.
 - New option ~emagent-keep-busy-session~ (off by default) keeps a busy
-  session running after its last chat buffer dies, until its work ends,
-  before closing it.  Killing the last chat still asks first.  With the
-  default nil, the session closes as before, and killing asks only
-  while prompting or cancelling; loading does not ask.  A permission
-  request that arrives while no chat shows the session stays pending;
-  the echo area reports it and ~emagent-list-sessions~ lists the
-  session.
+  session running after its last chat dies.  A permission request with
+  no chat stays pending and shows in the echo area and
+  ~emagent-list-sessions~.
 - A failed ~session/load~ or ~session/resume~ now notifies state
-  subscribers after marking the session closed.
-- Do not show a prompt twice when the agent echoes it back as
-  ~user_message_chunk~, as Grok does while another client shows the same
-  session.  The agent entry opts in with ~:echoes-prompt~; the chat UI
-  holds only matching chunks without a ~messageId~ while the prompt runs.
-  A dropped echo is marked on the session, so a second chat, export,
-  handoff, refine and resend skip the duplicate prompt.
+  subscribers.
 
 * 2026-12-14
 
 - Add public accessors for integrations: ~emagent-view-session~,
-  ~emagent-session-views~ and ~emagent-session-busy-p~.  The
-  ~emagent-session-created-functions~ and
-  ~emagent-session-closed-functions~ hooks still take one argument,
-  the view.
-
-* 2026-12-14
-
+  ~emagent-session-views~ and ~emagent-session-busy-p~.
 - New option ~emagent-create-session-on-first-prompt~ (off by default)
-  creates a chat's session when the first prompt is sent, so a chat
-  opened and closed without typing leaves no empty session in the agent's
-  session list.  Before the first prompt such a chat has no slash
-  commands or config options (C-c C-m), no model in the mode line, and a
-  login error shows only at the first send.
-- Add Grok to the default agent registry, started as ~grok agent --leader
-  stdio~.  It joins the Grok process already running on the machine, so the
-  sessions that process started (in a terminal or from a phone) appear in
-  =C-c C-s= and can be resumed here, and both sides see the same turns.
-- Add ~emagent-handoff~ (=h= in the chat menu and in ~emagent-command-map~)
-  to hand a conversation over to another agent in the same directory.
-  Choose an idle chat of the directory, or a new session of any agent in
-  the registry.  An Org buffer opens with a preamble, an Instruction
-  heading for what you want the new agent to do, and the conversation as
-  ~emagent-export-org~ shows it.  Tool calls, tool output and thoughts
-  are left out.  =C-c C-c= sends it as one prompt, and for a new session
-  it waits until the session is ready and sends what the buffer holds
-  then, so edits made meanwhile count.  =C-c C-k=, or killing the buffer,
-  discards it, also while a new session starts, and a second =C-c C-c=
-  is refused until that chat has a session.  The buffer stays when the
-  target is busy or the session fails to start.  The prompt is not added
-  to the prompt history.
+  creates the session at the first prompt, so a chat opened and closed
+  without typing leaves no empty session.  Before the first prompt the
+  chat has no slash commands, config options or model.
+- Add Grok to the default agent registry (~grok agent --leader stdio~).
+  It joins the Grok process on the machine, so sessions that process
+  started appear in =C-c C-s= and resume here.
+- Add ~emagent-handoff~ (=h= in the chat menu and ~emagent-command-map~)
+  to hand a conversation to another agent in the same directory.  It
+  opens an Org buffer with a preamble, an Instruction heading and the
+  conversation (no tool calls or thoughts); =C-c C-c= sends it as one
+  prompt, =C-c C-k= discards it.
 
 * 2026-12-13
 
 - Prefer cached npm packages when starting the default Claude and Codex
-  agents, with network fallback when packages are missing from the cache.
+  agents, with network fallback.
 
 * 2026-12-12
 
-- ~emagent-status~ (=C-c C-i=) shows startup and exit details, initialization
-  errors, and agent stderr alongside session status.  Press =g= to refresh.
+- ~emagent-status~ (=C-c C-i=) shows startup and exit details,
+  initialization errors and agent stderr; =g= refreshes.  The agent's
+  final stderr line is kept when it exits without a newline.
 - ~emagent-start-acp-capture~ and ~emagent-stop-acp-capture~ record live
-  ACP traffic to a JSONL file you choose.  The status buffer can open the
-  file or show a message list with JSON details.
-- Keep an agent's final stderr line when it exits without a newline.
-  Report capture write failures in status and when stopping a capture.
+  ACP traffic to a JSONL file; the status buffer can open it.
 
 * 2026-12-11
 
-- Report per-phase garbage collection time, maximum time excluding GC,
-  and allocation counts in ~make bench~.  Pause limits now include the
-  filter.  Isolate workload timers and bound the tiny-chunk traffic fixture
-  so earlier fixtures do not distort later collections.
-- Use literal line splitting when rendering streamed Markdown, preserving
-  blank lines and avoiding regexp searches for each line.
-- A failed start now says what the agent said.  The client calls
-  =on-error= before it closes a connection that failed =initialize=, so the
-  chat shows the agent's error, such as a missing credential, instead of
-  =Agent exited: shutdown=.  A connection that already reported a failure
-  no longer adds an exit note after it.
-- ~:environment~ in ~emagent-agents~ may be a function of no arguments.
-  Emacs calls it when the agent starts, so credentials can be read on
-  demand, for example with ~auth-source~, instead of being stored in the
-  agent list.
-- Simplify session teardown.  The last chat of a session stops its
-  terminals and closes the session, or deletes it when it is empty.
-  Deleting an empty session now also stops its terminals, and terminals
-  are stopped even after the agent exited.  When the agent cannot
-  delete, an empty session is closed with =session/close= like any other
-  session, instead of being left open.  ~emagent-acp-session-close~
-  takes a new ~:delete~ key, and closing a closed session does nothing.
+- ~make bench~ reports per-phase GC time, maximum time excluding GC and
+  allocation counts, and pause limits include the filter.
+- Streamed Markdown uses literal line splitting, with no regexp search
+  per line.
+- A failed start shows what the agent said, such as a missing credential,
+  instead of =Agent exited: shutdown=.
+- ~:environment~ in ~emagent-agents~ may be a function of no arguments,
+  so credentials can be read on demand, for example with ~auth-source~.
+- Simplify session teardown: the last chat of a session stops its
+  terminals and closes or deletes the session.  An agent that cannot
+  delete gets =session/close= instead.  ~emagent-acp-session-close~
+  takes a new ~:delete~ key.
 
 * 2026-12-10
 
-- =C-c C-s= now replaces the current chat after the selected session opens.
-  Chats with drafts, pending attachments, or other windows stay open.
-  Use =C-u C-c C-s= to open a session and keep the source chat.  Set
-  ~emagent-switch-replace-buffer~ to nil to reverse the shortcuts.
-- Restrict automatic empty-session cleanup to new chats created by emagent.
-  Closing a saved session before its history has replayed keeps that session.
-- Follow ~nextCursor~ in ~emagent-acp-session-list~: a page may be empty and
-  still carry a cursor, so the picker saw no sessions on such an agent
-  (rpi-acp discovers incrementally). Without an explicit ~:cursor~, the client
-  now collects every page before it calls ~on-success~; with ~:cursor~, it
-  fetches that single page. A page-limit user option
-  (~emagent-acp-session-list-page-limit~) stops a broken cursor loop.
-- Label the sessions of ~emagent-switch-session~ with the agent's title only:
-  when the agent sends none, the session id carries the line instead of an
-  invented directory name.  The header line cuts a long title to the new
-  ~emagent-title-width~ (default 48; nil shows it in full).
-- Delete a never-used session when its last chat buffer dies: a session that
-  carried a turn is never deleted, an agent without the advertised
-  ~sessionCapabilities.delete~ is tolerated, and the new
-  ~emagent-delete-empty-session~ (default t) turns it off.
+- =C-c C-s= replaces the current chat after the selected session opens,
+  unless it has a draft, attachments or other windows; =C-u C-c C-s=
+  keeps it.  ~emagent-switch-replace-buffer~ nil reverses the keys.
+- Empty-session cleanup: a never-used session is deleted when its last
+  chat dies (~emagent-delete-empty-session~, default t), only for chats
+  that emagent created, and an agent without ~sessionCapabilities.delete~
+  is tolerated.
+- ~emagent-acp-session-list~ follows ~nextCursor~, and
+  ~emagent-acp-session-list-page-limit~ stops a broken cursor loop.
+- ~emagent-switch-session~ labels sessions with the agent's title only;
+  ~emagent-title-width~ (default 48) cuts long titles in the header.
 
 * 2026-12-08
 
-- Add ~emagent-paste-image~ (=C-c C-p=) and a ~yank-media~ handler to attach a
-  clipboard image. It reads the clipboard with ~wl-paste~ (Wayland), ~xclip~
-  (X11) or a graphical Emacs.
-- Send an attached image file as an ACP image block when the agent has
-  ~promptCapabilities.image~, instead of a file link that the agent could not
-  open outside the session roots. ~emagent-acp-file-block~ does it.
-- Add ~emagent-paste-file-threshold~ (nil by default). A paste above it, with
-  =C-y= or a terminal paste, is saved as a text file and attached to the next
-  prompt instead of filling the input.
-
-- Support =C-u= handoff in diff and transcript review buffers (=C-u C-c C-c=
-  and =C-u C-c C-h=) to send a diff, hunk, or transcript review to a different
-  chat session.
-- Add ~emagent-send-buffer~ (bound to =b= in ~emagent-command-map~) to send the
-  accessible text of the current buffer—respecting narrowing—as a prompt to an
-  existing chat, without modifying whitespace or expanding =@path= mentions.
-  ~emagent-transcript-send~ now delegates to it.
+- Attach a clipboard image with ~emagent-paste-image~ (=C-c C-p=) or
+  ~yank-media~.  An attached image file goes as an ACP image block when
+  the agent has ~promptCapabilities.image~ (~emagent-acp-file-block~).
+- ~emagent-paste-file-threshold~ (nil by default) saves a large paste as
+  a text file attached to the next prompt.
+- Diff and transcript review buffers send to a different chat with
+  =C-u C-c C-c= and =C-u C-c C-h=.
+- Add ~emagent-send-buffer~ (=b= in ~emagent-command-map~) to send the
+  accessible text of the buffer as a prompt; ~emagent-transcript-send~
+  uses it.

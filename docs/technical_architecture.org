@@ -33,7 +33,7 @@ contributors are in ~/AGENTS.md~. The protocol rules are in
                                 | public API only (no `--` names)
  +------------------------------v------------------------------+
  | emagent-acp (library, prefix emagent-acp-, no UI)           |
- |   emagent-acp.el   connections, sessions, prompt            |
+ |   emagent-acp.el          connections, sessions, prompt     |
  |                           turns, capability gates           |
  |   emagent-acp-session.el  the session model and its reducer |
  |   emagent-acp-rpc.el      JSON-RPC 2.0 transport            |

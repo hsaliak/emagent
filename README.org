@@ -91,6 +91,23 @@ options; rebind the keys of a chat buffer with ~keymap-set~ on
 Restart Emacs or evaluate the forms, then run ~M-x emagent~ from a
 project buffer.
 
+** Upgrading from emagent-acp-client
+
+On 2026-12-16 the library ~emagent-acp-client~ became ~emagent-acp~.
+Its directory is now =emagent-acp/=, so an old setup stops loading
+after you pull. Change it once:
+
+1. In your init file, rename the form ~use-package emagent-acp-client~
+   to ~use-package emagent-acp~ and set ~:lisp-dir "emagent-acp"~.
+   (On Emacs 29, change the ~package-vc-install~ form the same way.)
+   Setups from a clone: change the ~load-path~ entry to
+   =.../emagent-acp=.
+2. Remove the old package with ~M-x package-delete~
+   ~emagent-acp-client~, if it is installed.
+3. Run ~M-x package-vc-upgrade~ on ~emagent~, then restart Emacs.
+
+The function and variable names did not change.
+
 * Agents
 
 ~emagent-agents~ lists the agents that ~M-x emagent~ can start. Each agent
