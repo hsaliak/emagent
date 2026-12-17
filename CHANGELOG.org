@@ -14,6 +14,15 @@ Notable changes to ~emagent~ and ~emagent-acp~.
   remove the old package, and upgrade ~emagent~.  The README section
   "Upgrading from emagent-acp-client" has the steps.
 
+* 2026-12-16
+
+- Fix the render reset when ~emagent.el~ is compiled by itself, as
+  MELPA and native compilation do.  ~emagent--touched~ was declared
+  after the ~let~ that binds it, so the binding was lexical and the
+  touched text was not seen.  Three more variables were declared after
+  their first use.  A new test compiles every file in a fresh Emacs and
+  fails on any warning.
+
 * 2026-12-15
 
 - Add an optional ~emagent-herdr-mode~ (herdr-core's ~hc~ must be on
