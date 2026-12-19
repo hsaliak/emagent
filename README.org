@@ -21,8 +21,8 @@ https://github.com/user-attachments/assets/98a63cdd-e248-4a5d-b354-9693b80eb51b
 * Install
 
 #+name: install-modern
-Install emagent with use-package. You need Emacs 30 or later and an
-[[*Agents][ACP agent]]. Put this in your init file:
+You need Emacs 30 or later and any ACP-enabled agent. emagent supports
+[[*Agents][Codex, Claude and Antigravity (agy)]] out of the box. Add this to your init file:
 
 #+name: config-modern
 #+begin_src emacs-lisp
