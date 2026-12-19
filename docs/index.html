@@ -308,6 +308,7 @@
         color: var(--muted);
         margin-top: 15px;
       }
+      .install-option p, #install aside p { margin-bottom: 16px; }
       .tabs {
         display: flex;
         gap: 22px;
@@ -486,7 +487,7 @@
           </p>
           <div class="actions">
             <a class="primary" href="#install">Get started <span>↓</span></a
-            ><a class="watch" href="media/beacon-run-narrated.mp4"
+            ><a class="watch" href="{{video}}"
               ><svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle
                   cx="12"
@@ -496,7 +497,7 @@
                   stroke="currentColor"
                 />
                 <path d="M10 7.5L17 12L10 16.5Z" fill="currentColor" /></svg
-              >Watch demo · 4:53</a
+              >Watch demo</a
             >
           </div>
         </div>
@@ -532,7 +533,7 @@
           </svg>
           <figcaption class="caption">
             <span>Fig. 01 &nbsp; / &nbsp; Parallel sessions</span
-            ><span>ACP v1</span>
+            ><span>ACP</span>
           </figcaption>
         </figure>
       </section>
@@ -544,25 +545,15 @@
             <button aria-pressed="true">
               <span class="num">01</span>Ask for a change
             </button>
-            <p>
-              Type <code>@</code> followed by a file path to attach the file.
-              Press <code>RET</code> to send the prompt.
-            </p>
+            <p>{{attach-file}}</p>
             <button aria-pressed="false">
               <span class="num">02</span>Hand off the conversation
             </button>
-            <p hidden>
-              Run <code>M-x emagent-handoff</code>. Choose an agent in the same
-              directory. Edit the transcript and add an instruction.
-            </p>
+            <p hidden>{{handoff}}</p>
             <button aria-pressed="false">
               <span class="num">03</span>Review the result
             </button>
-            <p hidden>
-              Press <code>C-c C-c</code> to send the edited transcript. Use
-              <code>TAB</code> to fold a heading or <code>C-s</code> to find a
-              line.
-            </p>
+            <p hidden>{{navigate-chat}}</p>
           </div>
         </aside>
         <div>
@@ -575,7 +566,7 @@
             <div class="bottom" id="mode"></div>
           </div>
           <p class="note">
-            Interactive example · Select a step or expand a tool call.
+            Interactive example · <a class="textlink" href="https://github.com/hsaliak/emagent/blob/main/TUTORIAL.org">Read the tutorial ↗︎</a>
           </p>
         </div>
       </section>
@@ -583,10 +574,8 @@
         <aside>
           <div class="label">Install</div>
           <h2>Start a session.</h2>
-          <p>
-            For Emacs 30 or later, add the code to your init file and evaluate
-            it. On Emacs 29 (29.1 or later), run the installer once.
-          </p>
+          <p>{{first-chat}}</p>
+          <p><a class="textlink" href="https://github.com/hsaliak/emagent#agents">Agent setup ↗︎</a></p>
         </aside>
         <div>
           <div class="tabs">
@@ -594,16 +583,16 @@
             ><button aria-pressed="false">Emacs 29</button
             ><button id="copy" aria-live="polite">Copy code</button>
           </div>
-          <pre id="config"></pre>
-          <p>
-            Set up
-            <a class="textlink" href="https://github.com/hsaliak/emagent#agents"
-              >Claude, Codex or Antigravity</a
-            >
-            and sign in. Open a project file and run <code>M-x emagent</code>.
-            Choose an agent if prompted.
-          </p>
-        </div>
+          <div class="install-option">
+            <p>{{install-modern}}</p>
+            <pre>{{config-modern}}</pre>
+          </div>
+          <div class="install-option" hidden>
+            <p>{{install-legacy}}</p>
+            <pre>{{config-legacy}}</pre>
+            <p>{{legacy-init}}</p>
+          </div>
+          </div>
       </section>
       <section id="docs">
         <div>
@@ -666,7 +655,7 @@
         [
           "*emagent handoff*",
           '<b>* Instruction</b>\nReview the patch. Check the callers of mean().<span class="cursor"></span>\n\n<em>* You</em>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\nmean() now returns None for an empty list.',
-          "Claude → Codex    ·    C-c C-c to send",
+          "Claude → Codex    ·    Org",
         ],
         [
           "*emagent: Codex*",
@@ -694,25 +683,23 @@
       }
       steps.forEach((b, i) => (b.onclick = () => show(i)));
       show(0);
-      const configs = [
-        '(use-package emagent-acp\n  :vc (:url "https://github.com/hsaliak/emagent"\n       :lisp-dir "emagent-acp" :rev :newest))\n\n(use-package emagent\n  :vc (:url "https://github.com/hsaliak/emagent"\n       :lisp-dir "emagent" :rev :newest)\n  ;; Optional: C-c a a opens a chat, C-c a p the project chat,\n  ;; C-c a l the sessions; C-x p a opens the project chat.\n  :bind-keymap ("C-c a" . emagent-command-map)\n  ;; :init, not :config: :bind-keymap defers loading until C-c a.\n  :init (emagent-project-mode 1))',
-        '(package-vc-install\n \'(emagent-acp :url "https://github.com/hsaliak/emagent"\n               :lisp-dir "emagent-acp"))\n(package-vc-install\n \'(emagent :url "https://github.com/hsaliak/emagent"\n           :lisp-dir "emagent" :doc "docs/emagent.org"))',
-      ];
+      const options = document.querySelectorAll(".install-option");
+      const config = () => $(".install-option:not([hidden]) pre");
       const versions = document.querySelectorAll(".tabs [aria-pressed]");
       function setup(i) {
         versions.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
-        $("#config").textContent = configs[i];
+        options.forEach((panel, j) => panel.hidden = i !== j);
         $("#copy").textContent = "Copy code";
       }
       versions.forEach((b, i) => (b.onclick = () => setup(i)));
       setup(0);
       $("#copy").onclick = async () => {
         try {
-          await navigator.clipboard.writeText($("#config").textContent);
+          await navigator.clipboard.writeText(config().textContent);
           $("#copy").textContent = "Copied";
         } catch {
           const r = document.createRange();
-          r.selectNodeContents($("#config"));
+          r.selectNodeContents(config());
           getSelection().removeAllRanges();
           getSelection().addRange(r);
           $("#copy").textContent = "Code selected";
