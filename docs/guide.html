@@ -1,0 +1,25 @@
+<main class="guide">
+  <aside>
+    <div class="label">Documentation</div>
+    <div class="shelf">
+      $guides$
+    </div>
+    <details open>
+      <summary>On this page</summary>
+      $toc$
+    </details>
+  </aside>
+  <article>
+    <h1>$heading$</h1>
+    $body$
+    <p class="note"><a href="$source$">View Org source ↗︎</a></p>
+  </article>
+</main>
+<script>
+  const contents = document.querySelector('.guide details');
+  if (matchMedia('(max-width: 760px)').matches) contents.open = false;
+  contents.addEventListener('click', event => {
+    if (event.target.closest('a') && matchMedia('(max-width: 760px)').matches)
+      contents.open = false;
+  });
+</script>
