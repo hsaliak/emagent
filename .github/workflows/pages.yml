@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Install Pandoc for Org export
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pandoc
       - run: python3 tools/build-site.py
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
