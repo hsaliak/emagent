@@ -20,9 +20,11 @@ https://github.com/user-attachments/assets/98a63cdd-e248-4a5d-b354-9693b80eb51b
 
 * Install
 
+#+name: install-modern
 Install emagent with use-package. You need Emacs 30 or later and an
 [[*Agents][ACP agent]]. Put this in your init file:
 
+#+name: config-modern
 #+begin_src emacs-lisp
 (use-package emagent-acp
   :vc (:url "https://github.com/hsaliak/emagent"
@@ -45,9 +47,11 @@ protocol library ~emagent-acp~ first, then ~emagent~.
 
 ** Emacs 29 only: package-vc-install
 
+#+name: install-legacy
 Emacs 29's use-package has no ~:vc~ keyword. Only on Emacs 29,
 evaluate this once instead:
 
+#+name: config-legacy
 #+begin_src emacs-lisp
 (package-vc-install
  '(emagent-acp :url "https://github.com/hsaliak/emagent"
@@ -57,8 +61,11 @@ evaluate this once instead:
            :lisp-dir "emagent" :doc "docs/emagent.org"))
 #+end_src
 
-Then add ~(require 'emagent)~ and the optional key bindings below to
-your init file. On Emacs 30 or later, use the use-package setup above.
+#+name: legacy-init
+Then add ~(require 'emagent)~ to your init file.
+
+You can also add the optional key bindings below. On Emacs 30 or later,
+use the use-package setup above.
 
 ** From a clone
 
