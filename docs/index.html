@@ -1,190 +1,723 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>emagent — Coding agents in Emacs Org mode</title>
-<meta name="description" content="Work with Claude, Codex and Antigravity in Emacs. Fold tool calls, search an Org transcript and hand the conversation to another agent.">
-<style>
-:root{--paper:#f8f7f1;--ink:#1c2929;--muted:#536260;--line:#c6cac1;--red:#ec5428;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace}
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>emagent — Coding agents in Emacs Org mode</title>
+    <meta
+      name="description"
+      content="Work with Claude, Codex and Antigravity in Emacs. Fold tool calls, search an Org transcript and hand the conversation to another agent."
+    />
+    <style>
+      :root {
+        --paper: #f8f7f1;
+        --ink: #1c2929;
+        --muted: #536260;
+        --line: #c6cac1;
+        --red: #ec5428;
+        --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      }
 
-*{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 'Helvetica Neue',Helvetica,Arial,sans-serif}
-main,header,footer{width:min(1180px,89%);margin:auto}
-a{color:inherit;text-decoration:none}
-button{font:inherit;cursor:pointer;color:inherit;background:none;border:0;padding:0}
-a:hover,button:hover{color:#b43b13}
-a:focus-visible,button:focus-visible{outline:3px solid var(--red);outline-offset:4px}
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          17px/1.55 "Helvetica Neue",
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      main,
+      header,
+      footer {
+        width: min(1180px, 89%);
+        margin: auto;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      a:hover,
+      button:hover {
+        color: #b43b13;
+      }
+      a:focus-visible,
+      button:focus-visible {
+        outline: 3px solid var(--red);
+        outline-offset: 4px;
+      }
 
-header,nav,.logo,.actions,footer,.bar,.caption{display:flex;align-items:center}
-header,footer,.bar,.caption{justify-content:space-between}
-header{height:86px;border-bottom:1px solid var(--line)}
-.logo{font-size:24px;font-weight:650;letter-spacing:-1.2px;gap:10px}
-.logo svg{width:32px}
+      header,
+      nav,
+      .logo,
+      .actions,
+      footer,
+      .bar,
+      .caption {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      footer,
+      .bar,
+      .caption {
+        justify-content: space-between;
+      }
+      header {
+        height: 86px;
+        border-bottom: 1px solid var(--line);
+      }
+      .logo {
+        font-size: 24px;
+        font-weight: 650;
+        letter-spacing: -1.2px;
+        gap: 10px;
+      }
+      .logo svg {
+        width: 32px;
+      }
 
-nav{gap:34px;font-size:15px}
+      nav {
+        gap: 34px;
+        font-size: 15px;
+      }
 
-nav a:last-child{border-left:1px solid var(--line);padding-left:30px}
+      nav a:last-child {
+        border-left: 1px solid var(--line);
+        padding-left: 30px;
+      }
 
-.hero{display:grid;grid-template-columns:46% 54%;align-items:center;padding:76px 0 83px}
-.label,.caption,.num,.bar,footer{font:12px/1.5 var(--mono);letter-spacing:.07em}
-.label,.caption{text-transform:uppercase;color:var(--muted)}
-.label{display:flex;gap:12px;align-items:center}
-.label:before{content:'';background:var(--red);width:8px;height:8px}
-h1,h2,h3,p,figure{margin:0}
-h1{font-size:clamp(72px,8.8vw,119px);line-height:1;letter-spacing:-.08em;font-weight:500;margin:24px 0 26px -.045em}
-h1::after{content:'';display:inline-block;background:var(--red);height:.085em;width:.38em;margin-left:.06em}
-.lead{font-size:clamp(26px,2.45vw,34px);line-height:1.15;letter-spacing:-.045em;max-width:14em}
-.sub{margin-top:18px;max-width:400px;color:var(--muted)}
-.actions{gap:25px;margin-top:32px;font-size:15px;font-weight:500}
-.primary{padding:13px 21px;background:var(--ink);color:white;border-radius:4px}
-.primary:hover{background:#354946;color:white}
-.actions span{margin-left:16px}
-.watch{display:flex;align-items:center;gap:9px}
-.watch svg{width:22px}
-.art{width:100%;display:block}
-.caption{font-size:10px;margin:14px 2% 0}
+      .hero {
+        display: grid;
+        grid-template-columns: 46% 54%;
+        align-items: center;
+        padding: 76px 0 83px;
+      }
+      .label,
+      .caption,
+      .num,
+      .bar,
+      footer {
+        font: 12px/1.5 var(--mono);
+        letter-spacing: 0.07em;
+      }
+      .label,
+      .caption {
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .label {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .label:before {
+        content: "";
+        background: var(--red);
+        width: 8px;
+        height: 8px;
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      figure {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(72px, 8.8vw, 119px);
+        line-height: 1;
+        letter-spacing: -0.08em;
+        font-weight: 500;
+        margin: 24px 0 26px -0.045em;
+      }
+      h1::after {
+        content: "";
+        display: inline-block;
+        background: var(--red);
+        height: 0.085em;
+        width: 0.38em;
+        margin-left: 0.06em;
+      }
+      .lead {
+        font-size: clamp(26px, 2.45vw, 34px);
+        line-height: 1.15;
+        letter-spacing: -0.045em;
+        max-width: 14em;
+      }
+      .sub {
+        margin-top: 18px;
+        max-width: 400px;
+        color: var(--muted);
+      }
+      .actions {
+        gap: 25px;
+        margin-top: 32px;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .primary {
+        padding: 13px 21px;
+        background: var(--ink);
+        color: white;
+        border-radius: 4px;
+      }
+      .primary:hover {
+        background: #354946;
+        color: white;
+      }
+      .actions span {
+        margin-left: 16px;
+      }
+      .watch {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .watch svg {
+        width: 22px;
+      }
+      .art {
+        width: 100%;
+        display: block;
+      }
+      .caption {
+        font-size: 10px;
+        margin: 14px 2% 0;
+      }
 
-section+section>*{min-width:0}
-section+section{border-top:1px solid var(--line);padding:66px 0 78px;display:grid;grid-template-columns:36% 59%;gap:5%}
-h2{font-size:clamp(36px,3.65vw,50px);line-height:1.09;letter-spacing:-.055em;font-weight:500;margin:20px 0 30px}
-aside p{max-width:355px;color:var(--muted)}
-.steps button{display:flex;gap:19px;align-items:baseline;text-align:left;width:100%;padding:15px 0;border-top:1px solid var(--line);font-size:20px;letter-spacing:-.035em}
-.num{color:var(--muted)}
-[aria-pressed=true] .num{color:#bd3d12}
-.steps [aria-pressed=true]:after{content:'→';margin-left:auto;color:var(--red)}
-.steps p{font-size:16px;padding:0 10px 20px 36px}
+      section + section > * {
+        min-width: 0;
+      }
+      section + section {
+        border-top: 1px solid var(--line);
+        padding: 66px 0 78px;
+        display: grid;
+        grid-template-columns: 36% 59%;
+        gap: 5%;
+      }
+      h2 {
+        font-size: clamp(36px, 3.65vw, 50px);
+        line-height: 1.09;
+        letter-spacing: -0.055em;
+        font-weight: 500;
+        margin: 20px 0 30px;
+      }
+      aside p {
+        max-width: 355px;
+        color: var(--muted);
+      }
+      .steps button {
+        display: flex;
+        gap: 19px;
+        align-items: baseline;
+        text-align: left;
+        width: 100%;
+        padding: 15px 0;
+        border-top: 1px solid var(--line);
+        font-size: 20px;
+        letter-spacing: -0.035em;
+      }
+      .num {
+        color: var(--muted);
+      }
+      [aria-pressed="true"] .num {
+        color: #bd3d12;
+      }
+      .steps [aria-pressed="true"]:after {
+        content: "→";
+        margin-left: auto;
+        color: var(--red);
+      }
+      .steps p {
+        font-size: 16px;
+        padding: 0 10px 20px 36px;
+      }
 
-.editor{background:#1c2a2b;color:#e4e7de;border-radius:7px;align-self:start;overflow:hidden;font:15px/1.7 var(--mono);box-shadow:0 12px 24px #13242712}
-.bar{padding:14px 22px;color:#c6d2cd;background:#29393a;letter-spacing:0}
-.bar i{display:inline-block;width:8px;height:8px;background:#eb885e;border-radius:50%;margin-right:10px}
-.screen{min-height:294px;padding:26px;white-space:pre-wrap;overflow-wrap:anywhere}
-.screen b{color:#ffac82;font-weight:500}
-.screen em{color:#a1d6c3;font-style:normal}
-.screen button{color:#c0c9bc;text-decoration:underline;text-underline-offset:4px}
-.screen button:hover{color:white}
-.bottom{padding:10px 22px;background:#314445;font-size:13px}
-.cursor{display:inline-block;width:9px;height:17px;background:var(--red);vertical-align:middle}
-.note{font:12px/1.6 var(--mono);color:var(--muted);margin-top:15px}
-.tabs{display:flex;gap:22px;margin-bottom:15px}
-.tabs button{padding-bottom:5px;font-size:15px}
-.tabs button[aria-pressed=true]{box-shadow:0 2px var(--red)}
-.tabs button:last-child{margin-left:auto}
-pre{font:14px/1.65 var(--mono);background:#ebede6;padding:22px;overflow:auto;margin:0 0 20px;border-radius:5px}
-code{font: .91em var(--mono)}
-.textlink{text-decoration:underline;text-underline-offset:4px}
-.links a{display:flex;justify-content:space-between;padding:16px 0;border-bottom:1px solid var(--line);font-size:21px;letter-spacing:-.025em}
-.links a:after{content:'↗'}
-footer{border-top:1px solid var(--line);padding:30px 0;letter-spacing:0}
+      .editor {
+        background: #1c2a2b;
+        color: #e4e7de;
+        border-radius: 7px;
+        align-self: start;
+        overflow: hidden;
+        font: 15px/1.7 var(--mono);
+        box-shadow: 0 12px 24px #13242712;
+      }
+      .bar {
+        padding: 14px 22px;
+        color: #c6d2cd;
+        background: #29393a;
+        letter-spacing: 0;
+      }
+      .bar i {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        background: #eb885e;
+        border-radius: 50%;
+        margin-right: 10px;
+      }
+      .screen {
+        min-height: 294px;
+        padding: 26px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .screen b {
+        color: #ffac82;
+        font-weight: 500;
+      }
+      .screen em {
+        color: #a1d6c3;
+        font-style: normal;
+      }
+      .screen button {
+        color: #c0c9bc;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      .screen button:hover {
+        color: white;
+      }
+      .bottom {
+        padding: 10px 22px;
+        background: #314445;
+        font-size: 13px;
+      }
+      .cursor {
+        display: inline-block;
+        width: 9px;
+        height: 17px;
+        background: var(--red);
+        vertical-align: middle;
+      }
+      .note {
+        font: 12px/1.6 var(--mono);
+        color: var(--muted);
+        margin-top: 15px;
+      }
+      .tabs {
+        display: flex;
+        gap: 22px;
+        margin-bottom: 15px;
+      }
+      .tabs button {
+        padding-bottom: 5px;
+        font-size: 15px;
+      }
+      .tabs button[aria-pressed="true"] {
+        box-shadow: 0 2px var(--red);
+      }
+      .tabs button:last-child {
+        margin-left: auto;
+      }
+      pre {
+        font: 14px/1.65 var(--mono);
+        background: #ebede6;
+        padding: 22px;
+        overflow: auto;
+        margin: 0 0 20px;
+        border-radius: 5px;
+      }
+      code {
+        font: 0.91em var(--mono);
+      }
+      .textlink {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      .links a {
+        display: flex;
+        justify-content: space-between;
+        padding: 16px 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 21px;
+        letter-spacing: -0.025em;
+      }
+      .links a:after {
+        content: "↗︎";
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 30px 0;
+        letter-spacing: 0;
+      }
 
-@media(max-width:900px){.hero{grid-template-columns:50% 50%}
-.actions{gap:13px}
-.primary{padding:12px}
-.caption{font-size:9px}
-.steps p{padding-left:0}
+      @media (max-width: 900px) {
+        .hero {
+          grid-template-columns: 50% 50%;
+        }
+        .actions {
+          gap: 13px;
+        }
+        .primary {
+          padding: 12px;
+        }
+        .caption {
+          font-size: 9px;
+        }
+        .steps p {
+          padding-left: 0;
+        }
 
-nav{gap:20px}
-}
+        nav {
+          gap: 20px;
+        }
+      }
 
-@media(max-width:760px){header{height:70px}
-.logo{font-size:20px;gap:6px}
-.logo svg{width:26px}
+      @media (max-width: 760px) {
+        header {
+          height: 70px;
+        }
+        .logo {
+          font-size: 20px;
+          gap: 6px;
+        }
+        .logo svg {
+          width: 26px;
+        }
 
-nav{gap:15px;font-size:14px}
+        nav {
+          gap: 15px;
+          font-size: 14px;
+        }
 
-nav a:first-child{display:none}
+        nav a:first-child {
+          display: none;
+        }
 
-nav a:last-child{padding:0;border:0}
-.hero,section+section{grid-template-columns:100%;padding:44px 0;gap:34px}
-.hero{gap:28px}
-h1{font-size:clamp(64px,18vw,98px);margin:18px 0 22px}
-.lead{font-size:27px}
-.actions{font-size:14px;gap:20px;margin-top:24px}
-.actions span{margin-left:5px}
-.sub{font-size:16px}
-.screen{font-size:13px;min-height:260px;padding:18px}
-.bar{padding:12px 15px}
-.caption{margin-top:8px}
-h2{margin:16px 0 24px}
-.tabs{gap:14px}
-pre{font-size:12px;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere}
-footer{font-size:11px}
-}
-
-</style>
-</head>
-<body>
-<header id="top"><a class="logo" href="#top"><svg aria-hidden="true" viewBox="0 0 32 32"><g stroke="#ec5428" stroke-width="4"><path d="M16 0V32M0 16H32M5 5L27 27M27 5L5 27"/></g></svg>emagent</a>
-<nav><a href="#workflow">Workflow</a><a href="#install">Install</a><a href="#docs">Docs</a><a href="https://github.com/hsaliak/emagent">GitHub ↗</a></nav></header>
-<main>
-<section class="hero">
-<div><div class="label">Emacs &nbsp;/&nbsp; Org mode</div>
-<h1>emagent</h1>
-<p class="lead">Work with coding agents in an Emacs Org buffer.</p>
-<p class="sub">Ask Claude to write a patch. Hand it to Codex for review. Fold the tool calls and search the conversation with the keys you already use.</p>
-<div class="actions"><a class="primary" href="#install">Get started <span>↓</span></a><a class="watch" href="https://github.com/user-attachments/assets/98a63cdd-e248-4a5d-b354-9693b80eb51b"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="none" stroke="currentColor"/><path d="M10 7.5L17 12L10 16.5Z" fill="currentColor"/></svg>Watch demo · 4:53</a></div></div>
-<figure><svg class="art" viewBox="0 0 640 440" role="img" aria-label="A vermilion sun above ridges drawn with fine ink lines">
-<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#d0d4c9" stroke-width=".75"/></pattern></defs>
-<path fill="url(#grid)" d="M16 16H624V424H16Z"/>
-<circle cx="420" cy="149" r="104" fill="#ed5529"/>
-<g id="lines" stroke="#243c3b" fill="none" stroke-width="1.25"></g>
-<path d="M10 16h12m-6 -6v12M618 16h12m-6 -6v12M10 424h12m-6 -6v12M618 424h12m-6 -6v12" stroke="#536260"/>
-</svg><figcaption class="caption"><span>Fig. 01 &nbsp; / &nbsp; Parallel sessions</span><span>ACP v1</span></figcaption></figure>
-</section>
-<section id="workflow"><aside><div class="label">Workflow</div><h2>From patch to review.</h2><div class="steps">
-<button aria-pressed="true"><span class="num">01</span>Ask for a change</button><p>Type <code>@</code> followed by a file path to attach the file. Press <code>RET</code> to send the prompt.</p>
-<button aria-pressed="false"><span class="num">02</span>Hand off the conversation</button><p hidden>Run <code>M-x emagent-handoff</code>. Choose an agent in the same directory. Edit the transcript and add an instruction.</p>
-<button aria-pressed="false"><span class="num">03</span>Review the result</button><p hidden>Press <code>C-c C-c</code> to send the edited transcript. Use <code>TAB</code> to fold a heading or <code>C-s</code> to find a line.</p>
-</div></aside>
-<div><div class="editor"><div class="bar"><span><i></i><span id="file">*emagent: Claude*</span></span><span>Org</span></div><div class="screen" aria-live="polite" id="screen"></div><div class="bottom" id="mode"></div></div><p class="note">Interactive example · Select a step or expand a tool call.</p></div></section>
-<section id="install"><aside><div class="label">Install</div><h2>Start a session.</h2><p>For Emacs 30 or later, add the code to your init file and evaluate it. On Emacs 29 (29.1 or later), run the installer once.</p></aside>
-<div><div class="tabs"><button aria-pressed="true">Emacs 30+</button><button aria-pressed="false">Emacs 29</button><button id="copy" aria-live="polite">Copy code</button></div><pre id="config"></pre>
-<p>Set up <a class="textlink" href="https://github.com/hsaliak/emagent#agents">Claude, Codex or Antigravity</a> and sign in. Open a project file and run <code>M-x emagent</code>. Choose an agent if prompted.</p></div></section>
-<section id="docs"><div><div class="label">Documentation</div><h2>Read further.</h2></div><div class="links">
-<a href="https://github.com/hsaliak/emagent/blob/main/TUTORIAL.org">Your first chat</a>
-<a href="https://github.com/hsaliak/emagent/blob/main/docs/emagent.org">User manual</a>
-<a href="https://github.com/hsaliak/emagent/blob/main/CHANGELOG.org">Changelog</a>
-<a href="https://agentclientprotocol.com/">Agent Client Protocol</a>
-</div></section>
-</main><footer><span>emagent &nbsp; / &nbsp; <a href="https://github.com/hsaliak">hsaliak</a></span><a href="#top">Back to top ↑</a></footer>
-<script>
-const $=s=>document.querySelector(s);
-const ridges=[
-'M16 241 C120 247 150 91 265 123 S433 341 624 181',
-'M16 212 C150 224 151 344 311 258 S511 113 624 228',
-'M16 321 C144 322 191 173 337 241 S484 361 624 264',
-'M16 346 C205 420 380 215 624 314'];
-const svg=$('#lines');
-ridges.forEach((d,k)=>{
- const outline=document.createElementNS(svg.namespaceURI,'path');
- outline.setAttribute('d',d+' V411 H16 Z');outline.setAttribute('fill','#f8f7f1');outline.setAttribute('stroke','none');svg.append(outline);
- for(let i=0;i<39;i++){
- const path=document.createElementNS(svg.namespaceURI,'path');
- const t=i/38;
- path.setAttribute('d',d);path.setAttribute('transform','translate(0 '+(t*411)+') scale(1 '+(1-t)+')');svg.append(path);
- }
-});
-const examples=[
-['*emagent: Claude*','<b>* You</b>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\n<button aria-expanded="false">** Edit stats.py …</button><span hidden>\n+    if not values:\n+        return None</span>\nmean() now returns None for an empty list.\n\n❯ <span class="cursor"></span>','stats   ·   Claude   ·   Org'],
-['*emagent handoff*','<b>* Instruction</b>\nReview the patch. Check the callers of mean().<span class="cursor"></span>\n\n<em>* You</em>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\nmean() now returns None for an empty list.','Claude → Codex    ·    C-c C-c to send'],
-['*emagent: Codex*','<b>* You</b>\nReview the patch. Check the callers of mean().\n\n<em>* Codex</em>\n<button aria-expanded="false">** Read report.py …</button><span hidden>\n    print(round(mean(samples), 2))</span>\nreport.py passes the result to round().\nHandle None before rounding.\n\n❯ <span class="cursor"></span>','stats   ·   Codex   ·   Org']];
-const steps=document.querySelectorAll('.steps button');
-function show(i){
- steps.forEach((b,j)=>{b.setAttribute('aria-pressed',i===j);b.nextElementSibling.hidden=i!==j});
- const [file,body,mode]=examples[i];
- $('#file').textContent=file;$('#screen').innerHTML=body;$('#mode').textContent=mode;
- const tool=$('#screen button');
- if(tool)tool.onclick=()=>{const s=tool.nextElementSibling;s.hidden=!s.hidden;tool.setAttribute('aria-expanded',!s.hidden)};
-}
-steps.forEach((b,i)=>b.onclick=()=>show(i));show(0);
-const configs=["(use-package emagent-acp\n  :vc (:url \"https://github.com/hsaliak/emagent\"\n       :lisp-dir \"emagent-acp\" :rev :newest))\n\n(use-package emagent\n  :vc (:url \"https://github.com/hsaliak/emagent\"\n       :lisp-dir \"emagent\" :rev :newest)\n  ;; Optional: C-c a a opens a chat, C-c a p the project chat,\n  ;; C-c a l the sessions; C-x p a opens the project chat.\n  :bind-keymap (\"C-c a\" . emagent-command-map)\n  ;; :init, not :config: :bind-keymap defers loading until C-c a.\n  :init (emagent-project-mode 1))","(package-vc-install\n '(emagent-acp :url \"https://github.com/hsaliak/emagent\"\n               :lisp-dir \"emagent-acp\"))\n(package-vc-install\n '(emagent :url \"https://github.com/hsaliak/emagent\"\n           :lisp-dir \"emagent\" :doc \"docs/emagent.org\"))"];
-const versions=document.querySelectorAll('.tabs [aria-pressed]');
-function setup(i){versions.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));$('#config').textContent=configs[i];$('#copy').textContent='Copy code'}
-versions.forEach((b,i)=>b.onclick=()=>setup(i));setup(0);
-$('#copy').onclick=async()=>{
- try{await navigator.clipboard.writeText($('#config').textContent);$('#copy').textContent='Copied'}
- catch{const r=document.createRange();r.selectNodeContents($('#config'));getSelection().removeAllRanges();getSelection().addRange(r);$('#copy').textContent='Code selected'}
-};
-</script>
-</body>
+        nav a:last-child {
+          padding: 0;
+          border: 0;
+        }
+        .hero,
+        section + section {
+          grid-template-columns: 100%;
+          padding: 44px 0;
+          gap: 34px;
+        }
+        .hero {
+          gap: 28px;
+        }
+        h1 {
+          font-size: clamp(64px, 18vw, 98px);
+          margin: 18px 0 22px;
+        }
+        .lead {
+          font-size: 27px;
+        }
+        .actions {
+          font-size: 14px;
+          gap: 20px;
+          margin-top: 24px;
+        }
+        .actions span {
+          margin-left: 5px;
+        }
+        .sub {
+          font-size: 16px;
+        }
+        .screen {
+          font-size: 13px;
+          min-height: 260px;
+          padding: 18px;
+        }
+        .bar {
+          padding: 12px 15px;
+        }
+        .caption {
+          margin-top: 8px;
+        }
+        h2 {
+          margin: 16px 0 24px;
+        }
+        .tabs {
+          gap: 14px;
+        }
+        pre {
+          font-size: 12px;
+          padding: 15px;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
+        footer {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header id="top">
+      <a class="logo" href="#top"
+        ><svg aria-hidden="true" viewBox="0 0 32 32">
+          <g stroke="#ec5428" stroke-width="4">
+            <path d="M16 0V32M0 16H32M5 5L27 27M27 5L5 27" />
+          </g></svg
+        >emagent</a
+      >
+      <nav>
+        <a href="#workflow">Workflow</a><a href="#install">Install</a
+        ><a href="#docs">Docs</a
+        ><a href="https://github.com/hsaliak/emagent">GitHub ↗︎</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <div class="label">Emacs &nbsp;/&nbsp; Org mode</div>
+          <h1>emagent</h1>
+          <p class="lead">Work with coding agents in an Emacs Org buffer.</p>
+          <p class="sub">
+            Ask Claude to write a patch. Hand it to Codex for review. Fold the
+            tool calls and search the conversation with the keys you already
+            use.
+          </p>
+          <div class="actions">
+            <a class="primary" href="#install">Get started <span>↓</span></a
+            ><a class="watch" href="media/beacon-run-narrated.mp4"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="11"
+                  fill="none"
+                  stroke="currentColor"
+                />
+                <path d="M10 7.5L17 12L10 16.5Z" fill="currentColor" /></svg
+              >Watch demo · 4:53</a
+            >
+          </div>
+        </div>
+        <figure>
+          <svg
+            class="art"
+            viewBox="0 0 640 440"
+            role="img"
+            aria-label="A vermilion sun above ridges drawn with fine ink lines"
+          >
+            <defs>
+              <pattern
+                id="grid"
+                width="32"
+                height="32"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M32 0H0V32"
+                  fill="none"
+                  stroke="#d0d4c9"
+                  stroke-width=".75"
+                />
+              </pattern>
+            </defs>
+            <path fill="url(#grid)" d="M16 16H624V424H16Z" />
+            <circle cx="420" cy="149" r="104" fill="#ed5529" />
+            <g id="lines" stroke="#243c3b" fill="none" stroke-width="1.25"></g>
+            <path
+              d="M10 16h12m-6 -6v12M618 16h12m-6 -6v12M10 424h12m-6 -6v12M618 424h12m-6 -6v12"
+              stroke="#536260"
+            />
+          </svg>
+          <figcaption class="caption">
+            <span>Fig. 01 &nbsp; / &nbsp; Parallel sessions</span
+            ><span>ACP v1</span>
+          </figcaption>
+        </figure>
+      </section>
+      <section id="workflow">
+        <aside>
+          <div class="label">Workflow</div>
+          <h2>From patch to review.</h2>
+          <div class="steps">
+            <button aria-pressed="true">
+              <span class="num">01</span>Ask for a change
+            </button>
+            <p>
+              Type <code>@</code> followed by a file path to attach the file.
+              Press <code>RET</code> to send the prompt.
+            </p>
+            <button aria-pressed="false">
+              <span class="num">02</span>Hand off the conversation
+            </button>
+            <p hidden>
+              Run <code>M-x emagent-handoff</code>. Choose an agent in the same
+              directory. Edit the transcript and add an instruction.
+            </p>
+            <button aria-pressed="false">
+              <span class="num">03</span>Review the result
+            </button>
+            <p hidden>
+              Press <code>C-c C-c</code> to send the edited transcript. Use
+              <code>TAB</code> to fold a heading or <code>C-s</code> to find a
+              line.
+            </p>
+          </div>
+        </aside>
+        <div>
+          <div class="editor">
+            <div class="bar">
+              <span><i></i><span id="file">*emagent: Claude*</span></span
+              ><span>Org</span>
+            </div>
+            <div class="screen" aria-live="polite" id="screen"></div>
+            <div class="bottom" id="mode"></div>
+          </div>
+          <p class="note">
+            Interactive example · Select a step or expand a tool call.
+          </p>
+        </div>
+      </section>
+      <section id="install">
+        <aside>
+          <div class="label">Install</div>
+          <h2>Start a session.</h2>
+          <p>
+            For Emacs 30 or later, add the code to your init file and evaluate
+            it. On Emacs 29 (29.1 or later), run the installer once.
+          </p>
+        </aside>
+        <div>
+          <div class="tabs">
+            <button aria-pressed="true">Emacs 30+</button
+            ><button aria-pressed="false">Emacs 29</button
+            ><button id="copy" aria-live="polite">Copy code</button>
+          </div>
+          <pre id="config"></pre>
+          <p>
+            Set up
+            <a class="textlink" href="https://github.com/hsaliak/emagent#agents"
+              >Claude, Codex or Antigravity</a
+            >
+            and sign in. Open a project file and run <code>M-x emagent</code>.
+            Choose an agent if prompted.
+          </p>
+        </div>
+      </section>
+      <section id="docs">
+        <div>
+          <div class="label">Documentation</div>
+          <h2>Read further.</h2>
+        </div>
+        <div class="links">
+          <a href="https://github.com/hsaliak/emagent/blob/main/TUTORIAL.org"
+            >Your first chat</a
+          >
+          <a
+            href="https://github.com/hsaliak/emagent/blob/main/docs/emagent.org"
+            >User manual</a
+          >
+          <a href="https://github.com/hsaliak/emagent/blob/main/CHANGELOG.org"
+            >Changelog</a
+          >
+          <a href="https://agentclientprotocol.com/">Agent Client Protocol</a>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span
+        >emagent &nbsp; / &nbsp;
+        <a href="https://github.com/hsaliak">hsaliak</a></span
+      ><a href="#top">Back to top ↑</a>
+    </footer>
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const ridges = [
+        "M16 241 C120 247 150 91 265 123 S433 341 624 181",
+        "M16 212 C150 224 151 344 311 258 S511 113 624 228",
+        "M16 321 C144 322 191 173 337 241 S484 361 624 264",
+        "M16 346 C205 420 380 215 624 314",
+      ];
+      const svg = $("#lines");
+      ridges.forEach((d, k) => {
+        const outline = document.createElementNS(svg.namespaceURI, "path");
+        outline.setAttribute("d", d + " V411 H16 Z");
+        outline.setAttribute("fill", "#f8f7f1");
+        outline.setAttribute("stroke", "none");
+        svg.append(outline);
+        for (let i = 0; i < 39; i++) {
+          const path = document.createElementNS(svg.namespaceURI, "path");
+          const t = i / 38;
+          path.setAttribute("d", d);
+          path.setAttribute(
+            "transform",
+            "translate(0 " + t * 411 + ") scale(1 " + (1 - t) + ")",
+          );
+          svg.append(path);
+        }
+      });
+      const examples = [
+        [
+          "*emagent: Claude*",
+          '<b>* You</b>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\n<button aria-expanded="false">** Edit stats.py …</button><span hidden>\n+    if not values:\n+        return None</span>\nmean() now returns None for an empty list.\n\n❯ <span class="cursor"></span>',
+          "stats   ·   Claude   ·   Org",
+        ],
+        [
+          "*emagent handoff*",
+          '<b>* Instruction</b>\nReview the patch. Check the callers of mean().<span class="cursor"></span>\n\n<em>* You</em>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\nmean() now returns None for an empty list.',
+          "Claude → Codex    ·    C-c C-c to send",
+        ],
+        [
+          "*emagent: Codex*",
+          '<b>* You</b>\nReview the patch. Check the callers of mean().\n\n<em>* Codex</em>\n<button aria-expanded="false">** Read report.py …</button><span hidden>\n    print(round(mean(samples), 2))</span>\nreport.py passes the result to round().\nHandle None before rounding.\n\n❯ <span class="cursor"></span>',
+          "stats   ·   Codex   ·   Org",
+        ],
+      ];
+      const steps = document.querySelectorAll(".steps button");
+      function show(i) {
+        steps.forEach((b, j) => {
+          b.setAttribute("aria-pressed", i === j);
+          b.nextElementSibling.hidden = i !== j;
+        });
+        const [file, body, mode] = examples[i];
+        $("#file").textContent = file;
+        $("#screen").innerHTML = body;
+        $("#mode").textContent = mode;
+        const tool = $("#screen button");
+        if (tool)
+          tool.onclick = () => {
+            const s = tool.nextElementSibling;
+            s.hidden = !s.hidden;
+            tool.setAttribute("aria-expanded", !s.hidden);
+          };
+      }
+      steps.forEach((b, i) => (b.onclick = () => show(i)));
+      show(0);
+      const configs = [
+        '(use-package emagent-acp\n  :vc (:url "https://github.com/hsaliak/emagent"\n       :lisp-dir "emagent-acp" :rev :newest))\n\n(use-package emagent\n  :vc (:url "https://github.com/hsaliak/emagent"\n       :lisp-dir "emagent" :rev :newest)\n  ;; Optional: C-c a a opens a chat, C-c a p the project chat,\n  ;; C-c a l the sessions; C-x p a opens the project chat.\n  :bind-keymap ("C-c a" . emagent-command-map)\n  ;; :init, not :config: :bind-keymap defers loading until C-c a.\n  :init (emagent-project-mode 1))',
+        '(package-vc-install\n \'(emagent-acp :url "https://github.com/hsaliak/emagent"\n               :lisp-dir "emagent-acp"))\n(package-vc-install\n \'(emagent :url "https://github.com/hsaliak/emagent"\n           :lisp-dir "emagent" :doc "docs/emagent.org"))',
+      ];
+      const versions = document.querySelectorAll(".tabs [aria-pressed]");
+      function setup(i) {
+        versions.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
+        $("#config").textContent = configs[i];
+        $("#copy").textContent = "Copy code";
+      }
+      versions.forEach((b, i) => (b.onclick = () => setup(i)));
+      setup(0);
+      $("#copy").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText($("#config").textContent);
+          $("#copy").textContent = "Copied";
+        } catch {
+          const r = document.createRange();
+          r.selectNodeContents($("#config"));
+          getSelection().removeAllRanges();
+          getSelection().addRange(r);
+          $("#copy").textContent = "Code selected";
+        }
+      };
+    </script>
+  </body>
 </html>
