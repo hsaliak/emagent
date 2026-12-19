@@ -10,8 +10,11 @@ Follow [[file:README.org][Install]] to load emagent and
 [[file:README.org][Agents]] to set up one ACP agent. Open a file in a small
 project that you’re comfortable sharing with that agent.
 
+#+name: first-chat
 Run ~M-x emagent~ and choose your agent if asked. The chat opens for the
-current project. To pick a different directory explicitly, use
+current project.
+
+To pick a different directory explicitly, use
 ~C-u M-x emagent~ and choose the agent and directory.
 
 If the agent asks you to log in, follow its login instructions. Once the
@@ -30,9 +33,11 @@ The reply appears above the prompt as Org text. If the agent requests
 permission, choose an option in the chat or use ~C-c C-r~ to answer a
 pending request. ~C-c C-k~ cancels the turn.
 
-The chat uses Org mode. Try ~TAB~ on a heading to fold or expand it,
-~C-s~ to search, or ~M-x imenu~ to jump to a turn or tool call. The
-transcript is read-only. You can edit the prompt and write it with Org
+#+name: navigate-chat
+Press ~TAB~ on a heading to fold or expand it. Use ~C-s~ to search
+or ~M-x imenu~ to jump to a turn or tool call.
+
+The transcript is read-only. You can edit the prompt and write it with Org
 lists or source blocks as you would in another Org buffer.
 
 If you’ve configured ~RET~ to add a line, use ~C-c C-c~ to send prompts
@@ -47,8 +52,10 @@ You can also substitute a relative path with no spaces:
 Summarize @README.md in three bullets. Based on it, what should a new contributor read next?
 #+end_src
 
-The ~@path~ tells emagent to attach the file with the prompt. For a
-path containing spaces, use ~C-c C-a~ to choose the file and ask
+#+name: attach-file
+Use ~@path~ to attach a file. Press ~RET~ to send the prompt.
+
+For a path containing spaces, use ~C-c C-a~ to choose the file and ask
 “Summarize the attached file in three bullets.”
 
 Press ~RET~ to send. If tool calls appear in the reply, move to a tool
@@ -229,9 +236,12 @@ instruction to the other agent in one step. Both agents have to work in
 the same directory, so it only offers targets in the project of the
 chat.
 
-1. In the chat to hand over, press ~C-c C-g~ to open the chat menu and
-   press ~h~. You can also run ~M-x emagent-handoff~, or ~C-c a h~ if
-   you bound ~emagent-command-map~.
+#+name: handoff
+Run ~M-x emagent-handoff~. Choose an agent, edit the transcript and
+press ~C-c C-c~ to send it.
+
+1. To start the same command from the chat menu, press ~C-c C-g~ and
+   then ~h~. If you bound ~emagent-command-map~, you can use ~C-c a h~.
 2. Choose where it goes. The list has the idle chats of this project,
    and every agent as “(new session)”. Pick a chat to continue there,
    or an agent to start a fresh session.
