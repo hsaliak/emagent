@@ -457,6 +457,197 @@
           font-size: 11px;
         }
       }
+      .links a:not([href^="https:"])::after {
+        content: "→";
+      }
+      .guide {
+        display: grid;
+        grid-template-columns: 24% minmax(0, 740px);
+        gap: 8%;
+        padding: 64px 0 96px;
+      }
+      .guide aside {
+        align-self: start;
+        position: sticky;
+        top: 28px;
+        max-height: calc(100vh - 56px);
+        overflow: auto;
+        font-size: 15px;
+      }
+      .shelf {
+        display: grid;
+        gap: 6px;
+        margin: 22px 0;
+      }
+      .shelf [aria-current] {
+        color: #b43b13;
+        font-weight: 600;
+      }
+      .guide summary {
+        border-top: 1px solid var(--line);
+        padding-top: 19px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .guide details ul {
+        list-style: none;
+        padding: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .guide details li {
+        margin: 7px 0;
+      }
+      .guide article {
+        overflow-wrap: anywhere;
+        line-height: 1.7;
+      }
+      .guide h1 {
+        font-size: clamp(42px, 5vw, 68px);
+        letter-spacing: -0.058em;
+        line-height: 1.08;
+        margin: 0 0 32px;
+      }
+      .guide h2 {
+        font-size: clamp(28px, 3vw, 38px);
+        margin: 48px 0 20px;
+        padding-top: 30px;
+        border-top: 1px solid var(--line);
+        scroll-margin-top: 16px;
+      }
+      .guide h3 {
+        font-size: 23px;
+        font-weight: 500;
+        line-height: 1.25;
+        letter-spacing: -0.035em;
+        margin: 36px 0 15px;
+      }
+      .guide article p,
+      .guide article ul,
+      .guide article ol {
+        margin: 0 0 18px;
+      }
+      .guide article li {
+        margin-bottom: 8px;
+      }
+      .guide article a {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        text-decoration-color: #a3aba0;
+      }
+      .guide article a:hover {
+        text-decoration-color: currentColor;
+      }
+      .guide article .note {
+        margin-top: 52px;
+      }
+      .guide blockquote {
+        margin: 22px 0;
+        padding-left: 20px;
+        border-left: 2px solid var(--red);
+        color: var(--muted);
+      }
+      .guide code {
+        background: #ebede6;
+        padding: 2px 4px;
+        border-radius: 3px;
+        font-size: 0.87em;
+      }
+      .guide pre code {
+        font: inherit;
+        padding: 0;
+      }
+      .guide pre {
+        white-space: pre;
+        overflow: auto;
+      }
+      .guide table {
+        display: block;
+        overflow-x: auto;
+        border-collapse: collapse;
+        font-size: 15px;
+        line-height: 1.5;
+        margin: 24px 0;
+      }
+      .guide th,
+      .guide td {
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+        padding: 12px 12px 12px 0;
+        min-width: 8em;
+        overflow-wrap: break-word;
+      }
+      .guide td:last-child {
+        min-width: 15em;
+      }
+      .guide video {
+        width: 100%;
+        background: var(--ink);
+        border-radius: 6px;
+      }
+      .guide :target {
+        scroll-margin-top: 20px;
+      }
+      @media (max-width: 760px) {
+        .guide {
+          display: block;
+          padding: 28px 0 50px;
+        }
+        .guide aside {
+          position: static;
+          max-height: none;
+          overflow: visible;
+          margin-bottom: 36px;
+        }
+        .shelf {
+          display: flex;
+          gap: 6px 16px;
+          flex-wrap: wrap;
+          margin: 15px 0;
+          font-size: 14px;
+        }
+        .guide summary {
+          padding-top: 12px;
+          font-size: 14px;
+        }
+        .guide article {
+          font-size: 16px;
+        }
+        .guide article ul,
+        .guide article ol {
+          padding-left: 22px;
+        }
+      }
+      @media (max-width: 900px) {
+        .guide #agents + p + table thead {
+          position: absolute;
+          clip-path: inset(50%);
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+        }
+        .guide #agents + p + table tbody,
+        .guide #agents + p + table tr,
+        .guide #agents + p + table td {
+          display: block;
+          min-width: 0;
+          overflow-wrap: anywhere;
+          border: none;
+          padding: 0;
+        }
+        .guide #agents + p + table tr {
+          border-top: 1px solid var(--line);
+          padding: 14px 0;
+        }
+        .guide #agents + p + table td:first-child {
+          font-weight: 600;
+          font-size: 17px;
+        }
+        .guide #agents + p + table td + td {
+          margin-top: 6px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -474,6 +665,7 @@
         ><a href="https://github.com/hsaliak/emagent">GitHub ↗︎</a>
       </nav>
     </header>
+    <!-- Page body -->
     <main>
       <section class="hero">
         <div>
@@ -566,7 +758,7 @@
             <div class="bottom" id="mode"></div>
           </div>
           <p class="note">
-            Interactive example · <a class="textlink" href="https://github.com/hsaliak/emagent/blob/main/TUTORIAL.org">Read the tutorial ↗︎</a>
+            Interactive example · <a class="textlink" href="tutorial.html">Read the tutorial →</a>
           </p>
         </div>
       </section>
@@ -575,7 +767,7 @@
           <div class="label">Install</div>
           <h2>Start a session.</h2>
           <p>{{first-chat}}</p>
-          <p><a class="textlink" href="https://github.com/hsaliak/emagent#agents">Agent setup ↗︎</a></p>
+          <p><a class="textlink" href="readme.html#agents">Agent setup →</a></p>
         </aside>
         <div>
           <div class="tabs">
@@ -600,20 +792,22 @@
           <h2>Read further.</h2>
         </div>
         <div class="links">
-          <a href="https://github.com/hsaliak/emagent/blob/main/TUTORIAL.org"
+          <a href="readme.html">README</a>
+          <a href="tutorial.html"
             >Your first chat</a
           >
           <a
-            href="https://github.com/hsaliak/emagent/blob/main/docs/emagent.org"
+            href="manual.html"
             >User manual</a
           >
-          <a href="https://github.com/hsaliak/emagent/blob/main/CHANGELOG.org"
+          <a href="changelog.html"
             >Changelog</a
           >
           <a href="https://agentclientprotocol.com/">Agent Client Protocol</a>
         </div>
       </section>
     </main>
+    <!-- Shared footer -->
     <footer>
       <span
         >emagent &nbsp; / &nbsp;
