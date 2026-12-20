@@ -312,11 +312,11 @@ calling `:on-session'.  Insert TEXT as the instruction first.  Return
     (emagent-test--say chat "# Heading\nanswer\n")
     (emagent-test--end-turn chat)
     (let ((text (emagent-handoff-briefing (emagent-test-chat-view chat))))
-      (should (string-prefix-p "#+TITLE: Handoff from fake\n\nThis session was handed over from fake, working in this directory:\n\n"
-                               text))
-      (should (string-search (concat "\n\n" (emagent--view-directory (emagent-test-chat-view chat))
-                                     "\n\nTake it over")
-                             text))
+      (let ((directory (emagent--view-directory (emagent-test-chat-view chat))))
+        (should (string-prefix-p
+                 (format "#+TITLE: Handoff from fake\n\nSource agent: fake\nSource directory: %s\nTarget directory: %s\n"
+                         directory directory)
+                 text)))
       (should (string-search "Tool calls, tool output and thoughts are not in the transcript" text))
       (should (string-suffix-p "\n\n* Instruction\n\n* Transcript\n** You\nquestion\n** Assistant\n*** Heading\nanswer\n"
                                text))
@@ -330,13 +330,14 @@ calling `:on-session'.  Insert TEXT as the instruction first.  Return
                (lambda (&rest _) (ert-fail "Asked for a target"))))
       (should-error (emagent-handoff (emagent-test-chat-view chat)) :type 'user-error))))
 
-(ert-deftest emagent-handoff-offers-idle-chats-of-the-directory-and-every-agent ()
-  "Targets: idle chats in the directory, not the source, then new sessions."
+(ert-deftest emagent-handoff-offers-local-idle-chats-first ()
+  "Offer local chats, other idle chats and new sessions in that order."
   (emagent-review-test-with-handoff-chats (source same busy elsewhere)
     (setf (emagent--view-directory (emagent-test-chat-view elsewhere)) "/elsewhere")
     (emagent-test--prompt busy "working")
     (should (equal (mapcar #'car (emagent-handoff--targets (emagent-test-chat-view source)))
                    (list (emagent-review-test--buffer-name same)
+                         (emagent-review-test--buffer-name elsewhere)
                          "A (new session)" "B (new session)")))))
 
 (ert-deftest emagent-handoff-without-targets-is-an-error ()
@@ -349,6 +350,7 @@ calling `:on-session'.  Insert TEXT as the instruction first.  Return
 (ert-deftest emagent-handoff-sends-to-an-existing-chat ()
   "The edited briefing goes to the chat as one prompt; the source is unchanged."
   (emagent-review-test-with-handoff-chats (source target)
+    (setf (emagent--view-directory (emagent-test-chat-view target)) "/elsewhere")
     (emagent-review-test--turn source "question" "answer\n")
     (let* ((source-request (emagent-test-wire-last (emagent-test-chat-wire source)))
            (buffer (emagent-review-test--start-handoff
@@ -363,6 +365,10 @@ calling `:on-session'.  Insert TEXT as the instruction first.  Return
           (setq shown (current-buffer))))
       (should-not (buffer-live-p buffer))
       (let ((text (emagent-review-test--last-text target)))
+        (should (string-search
+                 (format "Source directory: %s\nTarget directory: /elsewhere\n"
+                         (emagent--view-directory (emagent-test-chat-view source)))
+                 text))
         (should (string-search "* Instruction\nPlease review the diff.\n* Transcript\n** You\nquestion\n" text))
         (should (string-prefix-p "#+TITLE: Handoff from fake" text)))
       (should (eq shown (emagent--view-buffer (emagent-test-chat-view target))))

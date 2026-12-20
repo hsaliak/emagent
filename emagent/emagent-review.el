@@ -21,7 +21,7 @@
 ;;   when you ask.
 ;; - `emagent-export-org' (C-c C-e): the whole conversation as Org.
 ;; - `emagent-handoff': the conversation as a briefing to another agent
-;;   of the same directory, in an existing chat or a new session.  You
+;;   in an existing chat or a new session.  You
 ;;   write the instruction in an Org buffer, then send it with C-c C-c.
 ;;
 ;; The transcript and the export read the session model, not the chat
@@ -312,9 +312,9 @@ Write feedback into the transcript, then send it with
 ;;;; Handoff
 
 (defconst emagent-handoff--preamble
-  "This session was handed over from %s, working in this directory:
-
-%s
+  "Source agent: %s
+Source directory: %s
+Target directory: %s
 
 Take it over: read the transcript below, then do what the instruction
 asks.  If the instruction is empty, continue the work where the
@@ -325,36 +325,50 @@ working tree may hold changes that it does not describe.  Check it, for
 example with `git status' and `git diff', before you rely on the
 transcript."
   "The text before the instruction in a handoff buffer.
-The arguments are the name of the source agent and the directory.")
+The arguments are the source agent, source directory and target directory.")
 
 (defvar-local emagent-handoff--target nil
   "Where this handoff buffer goes: a chat view, or an agent name.
 An agent name means a new session of that agent.")
 
-(defun emagent-handoff-briefing (view)
+(defun emagent-handoff-briefing (view &optional target-directory)
   "Return the Org text that hands the conversation of VIEW to another agent.
+TARGET-DIRECTORY defaults to the directory of VIEW.
+Tool calls, tool output and thoughts are omitted."
+  (emagent-handoff--format view (emagent-review--messages (emagent--session view))
+                           target-directory))
+
+(defun emagent-handoff--format (view messages target-directory)
+  "Format MESSAGES from VIEW for TARGET-DIRECTORY.
 The text is a preamble, an empty Instruction section for you to fill
 in, and the conversation as `emagent-export-org' shows it.  Tool
 calls, tool output and thoughts are not in it."
+  (unless messages (user-error "No messages yet"))
   (let* ((session (emagent--session view))
-         (messages (or (emagent-review--messages session)
-                       (user-error "No messages yet")))
+         (directory (emagent--view-directory view))
          (agent (emagent-acp-connection-name (emagent--view-connection view)))
          (title (emagent-acp-session-title session)))
     (concat (format "#+TITLE: Handoff from %s\n\n"
                     (emagent--one-line (if title (format "%s: %s" agent title) agent)))
-            (format emagent-handoff--preamble agent (emagent--view-directory view))
+            (format emagent-handoff--preamble agent directory (or target-directory directory))
             "\n\n* Instruction\n\n* Transcript\n"
             (emagent-review--org messages 2))))
 
 (defun emagent-handoff--chats (source)
-  "Return the idle chats of the directory of SOURCE, except SOURCE."
-  (seq-filter (lambda (view)
-                (and (not (eq view source))
-                     (equal (emagent--view-directory view) (emagent--view-directory source))
-                     (when-let* ((session (emagent--view-session view)))
-                       (eq (emagent-acp-session-state session) 'idle))))
-              (emagent--all-views)))
+  "Return other idle chats, with those in the directory of SOURCE first."
+  (let (local others)
+    (dolist (view (emagent--all-views))
+      (when-let* (((not (eq view source)))
+                  (session (emagent--view-session view))
+                  ((eq (emagent-acp-session-state session) 'idle)))
+        (if (equal (emagent--view-directory view) (emagent--view-directory source))
+            (push view local)
+          (push view others))))
+    (nconc (nreverse local) (nreverse others))))
+
+(defun emagent-handoff--directory (source target)
+  "Return the destination directory for a handoff from SOURCE to TARGET."
+  (emagent--view-directory (if (stringp target) source target)))
 
 (defun emagent-handoff--targets (source)
   "Return an alist (LABEL . TARGET) of the places to hand SOURCE off to.
@@ -372,7 +386,11 @@ the directory of SOURCE."
     (cdr (assoc (completing-read
                  "Hand off to: "
                  (emagent--completion-table (mapcar #'car targets)
-                                            :category 'emagent-handoff-target)
+                                            :category 'emagent-handoff-target
+                                            :annotate
+                                            (lambda (label)
+                                              (concat "  " (emagent-handoff--directory
+                                                            source (cdr (assoc label targets))))))
                  nil t)
                 targets))))
 
@@ -392,15 +410,17 @@ transcript if you like, then send it with \\[emagent-handoff-send].
 (defun emagent-handoff (&optional view)
   "Hand the conversation of VIEW over to another agent.
 VIEW defaults to this chat, or a chat that you choose.  Choose an idle
-chat in the same directory, or a new session of any agent in that
-directory.  Then write your instruction in the Org buffer and send it
+chat in any directory, or a new session in the source directory.
+Then write your instruction in the Org buffer and send it
 with \\<emagent-handoff-mode-map>\\[emagent-handoff-send].  The
 buffer holds a preamble and the user and agent messages, not the tool
 calls."
   (interactive)
   (let* ((view (or view (emagent-read-view "Hand off chat: ")))
-         (briefing (emagent-handoff-briefing view))
+         (messages (or (emagent-review--messages (emagent--session view))
+                       (user-error "No messages yet")))
          (target (emagent-handoff--read-target view))
+         (briefing (emagent-handoff--format view messages (emagent-handoff--directory view target)))
          (buffer (generate-new-buffer (emagent-review--name "handoff" view))))
     (with-current-buffer buffer
       (insert briefing)

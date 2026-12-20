@@ -328,10 +328,11 @@ show: =diff=, =transcript= and =vc=.
 =C-c C-e= exports the whole conversation to a new Org buffer.
 
 =M-x emagent-handoff= (=h= in the chat menu and in
-~emagent-command-map~) hands the conversation over to another agent in
-the same directory.  Choose an idle chat of that directory, or a new
-session of any agent in ~emagent-agents~.  An Org buffer opens with a
-preamble, an Instruction heading under which point is placed, and the
+~emagent-command-map~) hands the conversation to any idle chat.
+The picker shows each directory and lists chats in the source directory
+first.  You can also start a new session in the source directory with
+any agent in ~emagent-agents~.  The Org briefing shows the source and
+target directories, an Instruction heading where point starts, and the
 user and agent messages as =C-c C-e= shows them.  Tool calls, tool
 output and thoughts are not included, and the preamble says so.  Write
 what the new agent should do, and edit the transcript if you like.
