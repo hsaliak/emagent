@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="media/emagent.svg" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>emagent — Coding agents in Emacs Org mode</title>
     <meta
@@ -80,13 +81,14 @@
         border-bottom: 1px solid var(--line);
       }
       .logo {
+        gap: 9px;
         font-size: 24px;
         font-weight: 650;
         letter-spacing: -1.2px;
-        gap: 10px;
       }
-      .logo svg {
-        width: 32px;
+      .logo img {
+        width: 1.333em;
+        height: auto;
       }
 
       nav {
@@ -384,10 +386,6 @@
         }
         .logo {
           font-size: 20px;
-          gap: 6px;
-        }
-        .logo svg {
-          width: 26px;
         }
 
         nav {
@@ -652,13 +650,9 @@
   </head>
   <body>
     <header id="top">
-      <a class="logo" href="#top"
-        ><svg aria-hidden="true" viewBox="0 0 32 32">
-          <g stroke="#ec5428" stroke-width="4">
-            <path d="M16 0V32M0 16H32M5 5L27 27M27 5L5 27" />
-          </g></svg
-        >emagent</a
-      >
+      <a class="logo" href="#top">
+        <img src="media/emagent.svg" alt="" width="32" height="32" />emagent
+      </a>
       <nav>
         <a href="#workflow">Workflow</a><a href="#install">Install</a
         ><a href="#docs">Docs</a
@@ -790,6 +784,7 @@
         <div>
           <div class="label">Documentation</div>
           <h2>Read further.</h2>
+          <p>We use emagent to develop emagent, including reviewing patches from inside Emacs.</p>
         </div>
         <div class="links">
           <a href="readme.html">README</a>
@@ -804,6 +799,7 @@
             >Changelog</a
           >
           <a href="https://agentclientprotocol.com/">Agent Client Protocol</a>
+          <a href="readme.html#quality-checks-and-benchmarks">Quality checks and benchmarks</a>
         </div>
       </section>
     </main>
@@ -848,7 +844,7 @@
         ],
         [
           "*emagent handoff*",
-          '<b>* Instruction</b>\nReview the patch. Check the callers of mean().<span class="cursor"></span>\n\n<em>* You</em>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\nmean() now returns None for an empty list.',
+          'Source directory: ~/stats/\nTarget directory: ~/stats/\n\n<b>* Instruction</b>\nReview the patch. Check the callers of mean().<span class="cursor"></span>\n\n<em>* You</em>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\nmean() now returns None for an empty list.',
           "Claude → Codex    ·    Org",
         ],
         [
