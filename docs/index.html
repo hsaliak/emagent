@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="media/emagent.svg" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>emagent — Coding agents in Emacs Org mode</title>
     <meta
@@ -80,9 +81,14 @@
         border-bottom: 1px solid var(--line);
       }
       .logo {
+        gap: 9px;
         font-size: 24px;
         font-weight: 650;
         letter-spacing: -1.2px;
+      }
+      .logo img {
+        width: 1.333em;
+        height: auto;
       }
 
       nav {
@@ -644,7 +650,9 @@
   </head>
   <body>
     <header id="top">
-      <a class="logo" href="#top">emagent</a>
+      <a class="logo" href="#top">
+        <img src="media/emagent.svg" alt="" width="32" height="32" />emagent
+      </a>
       <nav>
         <a href="#workflow">Workflow</a><a href="#install">Install</a
         ><a href="#docs">Docs</a

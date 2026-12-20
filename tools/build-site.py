@@ -140,6 +140,7 @@ def build():
     page = re.sub(r"\{\{([\w-]+)\}\}", render, template)
     (OUT / "media").mkdir(parents=True, exist_ok=True)
     copyfile(DOCS / video, OUT / video)
+    copyfile(DOCS / "media/emagent.svg", OUT / "media/emagent.svg")
     (OUT / "index.html").write_text(page, encoding="utf-8")
     build_guides(page, video)
     check_links()
