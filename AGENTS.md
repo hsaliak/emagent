@@ -170,6 +170,11 @@ tools/acp-probe.py --prompt "hi" -- npx -y @agentclientprotocol/claude-agent-acp
 
 ## Commits
 
+When committing as `hsaliak`, verify that both `git var GIT_AUTHOR_IDENT`
+and `git var GIT_COMMITTER_IDENT` use the GitHub noreply address
+`150108+hsaliak@users.noreply.github.com`. Keep personal email addresses
+out of package headers and commit messages.
+
 Use Conventional Commits. Record notable user-facing changes (new commands,
 options, behavior changes, or protocol updates) in `CHANGELOG.org` under a
 dated `* YYYY-MM-DD` heading in the same commit.
