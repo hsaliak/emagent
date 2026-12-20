@@ -198,7 +198,8 @@ Shared by the fs and terminal providers."
                                        (error-message-string err)))))))
           (apply reply answer))))))
 
-(declare-function emagent-acp-connection-sessions "emagent-acp")
+;; This cl-defstruct accessor is invisible to check-declare's source scan.
+(declare-function emagent-acp-connection-sessions "emagent-acp" (connection) t)
 
 (defun emagent-acp-fs-handlers ()
   "Return the request handlers plist for the fs provider."

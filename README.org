@@ -218,13 +218,20 @@ Requires Emacs 29.1 or later, and Python 3 for the fake agent in the tests.
 
 #+begin_src sh
 make compile     # byte-compile, warnings are errors
+make compile-isolated # compile each package file in a fresh Emacs
 make lint-deps   # once: install package-lint into .lint/ (network)
 make lint        # checkdoc, and package-lint when it is installed
+make check-declare # validate declared Lisp functions
 make test        # ERT suite, offline
 make bench       # performance benchmarks
 make manual      # docs/emagent.info (needs makeinfo)
 make live AGENT=claude   # opt-in tests against a real agent
 #+end_src
+
+CI sets =LINT_REQUIRE_PACKAGE_LINT=1= to make missing package-lint an error.
+With a checkout of [[https://github.com/melpa/package-build][package-build]], run
+=make package-smoke PACKAGE_BUILD_DIR=/path/to/package-build= to build both
+recipes in =test/recipes/= and install them in a temporary Emacs package directory.
 
 The repository contains the ~emagent~ UI and the
 ~emagent-acp~ library. See [[file:AGENTS.md][AGENTS.md]] for contributor

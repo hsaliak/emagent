@@ -1,0 +1,1 @@
+(emagent :fetcher github :repo "hsaliak/emagent" :files ("emagent/emagent*.el"))

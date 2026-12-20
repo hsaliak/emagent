@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: melpazoid
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Review ${{ matrix.package }} recipe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [emagent-acp, emagent]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7
+        with:
+          version: '30.2'
+      - name: Check out melpazoid
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: riscy/melpazoid
+          ref: 154decb03995999d665d18fbb30e975fec1cec05
+          path: .lint/melpazoid
+          persist-credentials: false
+      - name: Check out MELPA package-build
+        if: matrix.package == 'emagent'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: melpa/package-build
+          ref: b83594479a4e805d80986a277aa38e96fe058a1c
+          path: .lint/package-build
+          persist-credentials: false
+      - name: Supply the ACP dependency from this checkout
+        if: matrix.package == 'emagent'
+        run: |
+          make package-archives
+          cp .lint/packages/emagent-acp-*.tar .lint/melpazoid/emagent-acp.tar
+          cat >> .lint/melpazoid/docker/Dockerfile <<'EOF'
+
+          COPY emagent-acp.tar /workspace/emagent-acp.tar
+          RUN emacs -Q --batch --eval '(progn (require (quote package)) (package-install-file "/workspace/emagent-acp.tar"))'
+          EOF
+      - name: Review recipe with melpazoid
+        env:
+          PACKAGE: ${{ matrix.package }}
+          EXIST_OK: 'false'
+          WARN_IS_ERROR: 'false'
+        run: |
+          export RECIPE="$(cat "test/recipes/$PACKAGE")"
+          # Keep the melpazoid checkout and temporary archives out of the source copy.
+          export LOCAL_REPO="$RUNNER_TEMP/emagent-source"
+          mkdir "$LOCAL_REPO"
+          git archive HEAD | tar -x -C "$LOCAL_REPO"
+          # The pinned runner reports diagnostics but drops the container test status.
+          git -C .lint/melpazoid apply <<'PATCH'
+          diff --git a/melpazoid/melpazoid.py b/melpazoid/melpazoid.py
+          --- a/melpazoid/melpazoid.py
+          +++ b/melpazoid/melpazoid.py
+          @@ -288,6 +288,8 @@
+               if run_result.stderr:
+                   lines += ['\nStderr output while compiling/loading:']
+                   lines += ['```', run_result.stderr.decode().strip(), '```']
+          +    if run_result.returncode:
+          +        _fail(f"Container test failed with status {run_result.returncode}")
+               for line in lines:
+                   if re.match(r'^[a-f0-9]{64}$', line):  # sha264 image id
+                       continue
+          PATCH
+          make -C .lint/melpazoid
