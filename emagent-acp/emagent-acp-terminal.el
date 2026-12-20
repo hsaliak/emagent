@@ -25,7 +25,8 @@
 (require 'emagent-acp-session)
 (require 'emagent-acp-fs)
 
-(declare-function emagent-acp-connection-sessions "emagent-acp")
+;; This cl-defstruct accessor is invisible to check-declare's source scan.
+(declare-function emagent-acp-connection-sessions "emagent-acp" (connection) t)
 
 (defcustom emagent-acp-terminal-default-limit (* 1024 1024)
   "Output byte limit for a terminal that does not set `outputByteLimit'."

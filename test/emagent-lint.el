@@ -15,6 +15,8 @@
 
 (require 'cl-lib)
 (require 'checkdoc)
+(require 'check-declare)
+(require 'package)
 
 (defconst emagent-lint--root
   (file-name-directory (directory-file-name
@@ -51,32 +53,48 @@
       (mapcar (lambda (issue) (format "%s:%d: %s" file (car issue) (nth 3 issue)))
               (package-lint-buffer)))))
 
-(defun emagent-lint--add-local-package-lint ()
-  "Put the package-lint of `make lint-deps' on `load-path', if present."
-  (dolist (dir (file-expand-wildcards
-                (expand-file-name ".lint/elpa/package-lint-*" emagent-lint--root)))
-    (add-to-list 'load-path dir)))
+(defun emagent-lint--local-dependency ()
+  "Return the descriptor of the local ACP package for package-lint."
+  (with-temp-buffer
+    (insert-file-contents (emagent-lint--main-file "emagent-acp.el"))
+    (package-buffer-info)))
 
 (defun emagent-lint-batch ()
   "Lint the files in `command-line-args-left' and exit."
-  (let ((files command-line-args-left)
+  (let ((package-user-dir (expand-file-name ".lint/elpa" emagent-lint--root))
+        (files command-line-args-left)
         (problems nil))
     (setq command-line-args-left nil)
-    (emagent-lint--add-local-package-lint)
+    (package-initialize)
     (dolist (file files)
       (setq problems (append problems (emagent-lint--checkdoc file))))
     (if (not (require 'package-lint nil t))
-        (message "package-lint is not installed; run `make lint-deps'.  Only checkdoc ran.")
-      ;; The packages are not in an archive, so package-lint cannot
-      ;; see that `emagent' may depend on `emagent-acp'.
-      (let ((package-archive-contents
-             (cons (list 'emagent-acp
-                         (package-desc-create :name 'emagent-acp :version '(0 1 0)))
-                   (bound-and-true-p package-archive-contents))))
+        (let ((help "package-lint is not installed; run `make lint-deps'."))
+          (if (equal (getenv "LINT_REQUIRE_PACKAGE_LINT") "1")
+              (push help problems)
+            (message "%s  Only checkdoc ran." help)))
+      ;; package-lint also accepts installed package descriptors.  Supply
+      ;; the metadata from the local ACP library before either package ships.
+      (let ((package-alist (cons (list 'emagent-acp (emagent-lint--local-dependency))
+                                 package-alist)))
         (dolist (file files)
           (setq problems (append problems (emagent-lint--package-lint file))))))
     (mapc (lambda (problem) (message "%s" problem)) problems)
     (kill-emacs (if problems 1 0))))
+
+(defun emagent-lint-check-declare-batch ()
+  "Check declarations in `command-line-args-left' and exit."
+  (let ((files command-line-args-left)
+        (warn (symbol-function 'check-declare-warn))
+        (failed nil))
+    (setq command-line-args-left nil)
+    ;; Malformed declarations emit a warning but do not enter the returned list.
+    (cl-letf (((symbol-function 'check-declare-warn)
+               (lambda (&rest args)
+                 (setq failed t)
+                 (apply warn args))))
+      (apply #'check-declare-files files))
+    (kill-emacs (if failed 1 0))))
 
 (provide 'emagent-lint)
 

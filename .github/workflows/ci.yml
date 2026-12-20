@@ -26,7 +26,22 @@ jobs:
       - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7
         with:
           version: ${{ matrix.emacs }}
-      - name: Compile and run ERT tests
+      - name: Compile and run ERT tests, including isolated compilation
         run: make test
       - name: Check complexity
         run: make complexity
+      - name: Install package-lint
+        run: make lint-deps
+      - name: Check documentation, package metadata, and declarations
+        env:
+          LINT_REQUIRE_PACKAGE_LINT: '1'
+        run: make lint check-declare
+      - name: Check out MELPA package-build
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: melpa/package-build
+          ref: b83594479a4e805d80986a277aa38e96fe058a1c
+          path: .lint/package-build
+          persist-credentials: false
+      - name: Build and install both MELPA packages
+        run: make package-smoke
