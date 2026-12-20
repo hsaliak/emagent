@@ -2,6 +2,11 @@
 
 Notable changes to ~emagent~ and ~emagent-acp~.
 
+* 2026-12-20
+
+- ~emagent-handoff~ now offers idle chats in any directory, with local
+  chats first.  Each briefing shows the source and target directories.
+
 * 2026-12-16
 
 - *Upgrading:* the library ~emagent-acp-client~ is now ~emagent-acp~, so

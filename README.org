@@ -173,7 +173,7 @@ roots.
 | ~M-x emagent-attach-region~ | Attach the region to the next prompt of a chat. |
 | ~M-x emagent-attach-file~ | Attach a file to the next prompt of a chat. |
 | ~M-x emagent-send-buffer~ | Send the current buffer, or its narrowed portion, as a prompt to a chat. |
-| ~M-x emagent-handoff~ | Hand the conversation over to another agent in the same project: an open chat, or a new session. Write your instruction in the Org buffer that opens, then ~C-c C-c~. It is also ~h~ in the chat menu (~C-c C-g~). |
+| ~M-x emagent-handoff~ | Hand the conversation to an idle chat in any directory or a new session in the current directory. Review both directories and write your instruction in the Org buffer, then press ~C-c C-c~. It is also ~h~ in the chat menu (~C-c C-g~). |
 
 Keys in the chat buffer:
 
