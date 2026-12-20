@@ -3158,7 +3158,8 @@ The choices are built from the options that the agent advertises."
   (emagent--set-tools-folded nil))
 
 (defun emagent-toggle-tool-calls ()
-  "Unfold all tool calls if any tool body is folded, otherwise fold all."
+  "Toggle the visibility of tool output.
+If any tool body is folded, unfold them all.  Otherwise, fold them all."
   (interactive)
   (save-restriction
     (widen)
