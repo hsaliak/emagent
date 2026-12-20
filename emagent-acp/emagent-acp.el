@@ -1,10 +1,10 @@
 ;;; emagent-acp.el --- Agent Client Protocol (ACP) client -*- lexical-binding: t; -*-
 
-;; Author: hsaliak
+;; Author: hsaliak <https://github.com/hsaliak>
 ;; Assisted-by: Claude:claude-opus-5-5
 ;; Assisted-by: Claude:claude-sonnet-5-5
 ;; Assisted-by: Emagent/Codex:gpt-6
-;; Maintainer: Kailash Sethuraman <hsaliak@gmail.com>
+;; Maintainer: hsaliak <https://github.com/hsaliak>
 ;; Version: 0.1.0
 ;; URL: https://github.com/hsaliak/emagent
 ;; Keywords: tools, processes
