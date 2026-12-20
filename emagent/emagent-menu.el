@@ -156,6 +156,7 @@ buffer recorded by Transient while the menu is active."
     ("e" "Export as Org" emagent-export-org)
     ("h" "Hand off to another agent…" emagent-handoff)]
    ["View"
+    ("f" "Toggle tool folds" emagent-toggle-tool-calls :transient t)
     ("t" "Fold tool calls" emagent-fold-tool-calls :transient t)
     ("T" "Unfold tool calls" emagent-unfold-tool-calls :transient t)
     ("i" "Status" emagent-status)

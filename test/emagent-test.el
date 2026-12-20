@@ -232,6 +232,46 @@
       (search-forward "line1")
       (should (invisible-p (point))))))
 
+(ert-deftest emagent-chat-toggle-tool-calls ()
+  "The chat toggles all tool bodies and inherits Org's open binding."
+  (let ((emagent-fold-tool-calls t))
+    (emagent-test-with-chat chat
+      (emagent-test--prompt chat "x")
+      (dolist (id '("First" "Second"))
+        (emagent-test--update
+         chat :sessionUpdate "tool_call" :toolCallId id :title id
+         :content (vector (list :type "content"
+                                :content (list :type "text"
+                                               :text (concat id " output"))))))
+      (emagent-test--update chat :sessionUpdate "tool_call"
+                            :toolCallId "empty" :title "Empty")
+      (emagent-test--end-turn chat)
+      (with-current-buffer (emagent--view-buffer (emagent-test-chat-view chat))
+        (should (eq (key-binding (kbd "C-c C-o")) #'org-open-at-point))
+        (let ((toggle (key-binding (kbd "C-c C-z")))
+              (first (progn (goto-char (point-min))
+                            (search-forward "First output")
+                            (line-beginning-position)))
+              (second (progn (search-forward "Second output")
+                             (line-beginning-position))))
+          (should (eq toggle #'emagent-toggle-tool-calls))
+          (should (invisible-p first))
+          (should (invisible-p second))
+          (call-interactively toggle)
+          (should-not (invisible-p first))
+          (should-not (invisible-p second))
+          (call-interactively toggle)
+          (should (invisible-p first))
+          (should (invisible-p second))
+          (goto-char (car (gethash '(tool "First")
+                                   (emagent--view-regions (emagent--view)))))
+          (org-fold-show-subtree)
+          (should-not (invisible-p first))
+          (should (invisible-p second))
+          (call-interactively toggle)
+          (should-not (invisible-p first))
+          (should-not (invisible-p second)))))))
+
 (ert-deftest emagent-tool-output-order ()
   "Content wins over raw output; raw output shows only without content."
   (emagent-test-with-chat chat

@@ -249,7 +249,8 @@ As the reply streams:
 - Thoughts are folded when they end (~emagent-fold-thoughts~).
 - A plan is a list of checkboxes that the agent updates in place.
 
-=C-c C-z= folds every tool call, and =C-c C-o= unfolds them.
+=C-c C-z= unfolds all tool calls if any are folded, or folds them all
+if they are already open.  =C-c C-o= opens the link at point using Org.
 =C-c C-y= copies the latest answer, as Markdown, to
 the kill ring.  =C-c C-n= sends the latest prompt again.  Older turns
 may leave the chat buffer as it reaches ~emagent-transcript-max-size~.

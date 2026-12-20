@@ -4,6 +4,8 @@ Notable changes to ~emagent~ and ~emagent-acp~.
 
 * 2026-12-20
 
+- In chat, ~C-c C-z~ toggles folding for all tool calls, and ~C-c C-o~
+  opens the link at point using Org, as in transcript review.
 - ~emagent-handoff~ now offers idle chats in any directory, with local
   chats first.  Each briefing shows the source and target directories.
 
