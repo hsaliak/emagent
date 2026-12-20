@@ -1255,6 +1255,14 @@ install, on a connection that fails its `initialize'."
 
 ;;;; Diagnostics
 
+(ert-deftest emagent-status-navigation ()
+  "Keep button navigation and inherited special mode bindings."
+  (with-temp-buffer
+    (emagent-status-mode)
+    (should (eq (key-binding (kbd "TAB")) #'forward-button))
+    (should (eq (key-binding (kbd "<backtab>")) #'backward-button))
+    (should (eq (key-binding (kbd "q")) #'quit-window))))
+
 (ert-deftest emagent-status-and-traffic-over-pipes ()
   "Status and the traffic viewer expose diagnostics for the chat's process."
   (let* ((emagent-agents

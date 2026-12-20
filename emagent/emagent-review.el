@@ -138,7 +138,7 @@ repository does not change.  Return nil outside a Git working tree."
                   (let ((untracked (or (emagent-review--git "diff" "--no-ext-diff" "--no-color")
                                        "")))
                     (string-trim-right (concat tracked untracked))))))
-          (ignore-errors (delete-file temp)))))))
+          (ignore-error file-error (delete-file temp)))))))
 
 ;;;; Diff review
 
@@ -193,16 +193,18 @@ The buffer is in `diff-mode' with `emagent-diff-mode'."
                        (user-error "No Git diff to review")))))
 
 (defun emagent-review--hunk-at-point ()
-  "Return the diff hunk at point, with its file header, or nil."
+  "Return the diff hunk at point, with its file header, or nil.
+Diff navigation signals a generic error outside a hunk."
   (save-excursion
-    (ignore-errors
-      (let* ((start (progn (diff-beginning-of-hunk) (point)))
-             (end (progn (diff-end-of-hunk) (point)))
-             (header (save-excursion
-                       (goto-char start)
-                       (diff-beginning-of-file)
-                       (buffer-substring-no-properties (point) (progn (diff-hunk-next) (point))))))
-        (concat header (buffer-substring-no-properties start end))))))
+    (condition-case nil
+        (let* ((start (progn (diff-beginning-of-hunk) (point)))
+               (end (progn (diff-end-of-hunk) (point)))
+               (header (save-excursion
+                         (goto-char start)
+                         (diff-beginning-of-file)
+                         (buffer-substring-no-properties (point) (progn (diff-hunk-next) (point))))))
+          (concat header (buffer-substring-no-properties start end)))
+      (error nil))))
 
 (defun emagent-diff-send-hunk (&optional choose)
   "Send the diff hunk at point, with its comments, to a chat.

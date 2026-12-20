@@ -81,7 +81,7 @@ a timer shows the working directory until then and never blocks."
            (puthash cwd
                     (file-name-as-directory
                      (or (when-let* ((project (let ((non-essential t))
-                                                (ignore-errors (project-current nil cwd)))))
+                                                (ignore-error file-error (project-current nil cwd)))))
                            (expand-file-name (project-root project)))
                          cwd))
                     cache))

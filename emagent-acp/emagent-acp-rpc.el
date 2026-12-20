@@ -469,15 +469,16 @@ The agent gets SIGTERM, then SIGKILL after
   (let ((process (emagent-acp-rpc-process rpc)))
     (emagent-acp-rpc--closed rpc "shutdown")
     (when (and process (process-live-p process))
-      (ignore-errors (process-send-eof process))
+      (with-demoted-errors "Agent EOF: %S" (process-send-eof process))
       (let ((pid (process-id process)))
         ;; A negative pid signals the whole process group, so the
         ;; commands that the agent started stop too.
-        (ignore-errors (signal-process (- pid) 'SIGTERM))
+        (with-demoted-errors "Agent SIGTERM: %S" (signal-process (- pid) 'SIGTERM))
         (run-at-time emagent-acp-shutdown-grace nil
                      (lambda ()
                        (when (process-live-p process)
-                         (ignore-errors (signal-process (- pid) 'SIGKILL))
+                         (with-demoted-errors "Agent SIGKILL: %S"
+                           (signal-process (- pid) 'SIGKILL))
                          (delete-process process))))))))
 
 ;;;; Log

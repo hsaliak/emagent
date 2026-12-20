@@ -16,14 +16,16 @@
 (defvar-local emagent--status-view nil
   "Chat view shown in this status buffer.")
 
+(defvar-keymap emagent-status-mode-map
+  :parent special-mode-map
+  "TAB" #'forward-button
+  "<backtab>" #'backward-button)
+
 (define-derived-mode emagent-status-mode special-mode "emagent status"
   "Show connection diagnostics and session status.
 Press \\[revert-buffer] to refresh."
   :interactive nil
   (setq-local revert-buffer-function #'emagent--refresh-status))
-
-(keymap-set emagent-status-mode-map "TAB" #'forward-button)
-(keymap-set emagent-status-mode-map "<backtab>" #'backward-button)
 
 (defun emagent-status ()
   "Show the state of this session and its connection diagnostics."

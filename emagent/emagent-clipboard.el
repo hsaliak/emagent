@@ -50,7 +50,7 @@ Only the types of `emagent-acp-image-types' count.  PNG comes first."
   (with-temp-buffer
     (set-buffer-multibyte nil)
     (let ((coding-system-for-read 'no-conversion))
-      (when (eq 0 (ignore-errors (apply #'call-process program nil '(t nil) nil args)))
+      (when (eq 0 (ignore-error file-error (apply #'call-process program nil '(t nil) nil args)))
         (buffer-string)))))
 
 (defun emagent-clipboard--from-tool (program list-args read-args)
@@ -76,13 +76,20 @@ READ-ARGS is a function of the type that returns the arguments."
      "xclip" '("-selection" "clipboard" "-t" "TARGETS" "-o")
      (lambda (type) (list "-selection" "clipboard" "-t" type "-o")))))
 
+(defun emagent-clipboard--selection (type)
+  "Request TYPE, returning nil if the selection owner refuses conversion.
+The GUI backend can signal a generic error for unavailable data."
+  (condition-case nil
+      (gui-get-selection 'CLIPBOARD type)
+    (error nil)))
+
 (defun emagent-clipboard--gui ()
   "Read a clipboard image from the selection of a graphical Emacs."
   (when (display-graphic-p)
-    (when-let* ((targets (ignore-errors (gui-get-selection 'CLIPBOARD 'TARGETS)))
+    (when-let* ((targets (emagent-clipboard--selection 'TARGETS))
                 (type (emagent-clipboard--pick-type
                        (mapcar #'symbol-name (cl-remove-if-not #'symbolp (append targets nil)))))
-                (data (ignore-errors (gui-get-selection 'CLIPBOARD (intern type)))))
+                (data (emagent-clipboard--selection (intern type))))
       (cons type (if (multibyte-string-p data) (string-to-unibyte data) data)))))
 
 (defun emagent-clipboard-image ()
