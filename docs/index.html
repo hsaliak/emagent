@@ -790,6 +790,7 @@
         <div>
           <div class="label">Documentation</div>
           <h2>Read further.</h2>
+          <p>We use emagent to develop emagent, including reviewing patches from inside Emacs.</p>
         </div>
         <div class="links">
           <a href="readme.html">README</a>
@@ -804,6 +805,8 @@
             >Changelog</a
           >
           <a href="https://agentclientprotocol.com/">Agent Client Protocol</a>
+          <a href="readme.html#quality-checks-and-benchmarks">Quality checks and benchmarks</a>
+          <a href="https://github.com/hsaliak/emagent/actions/workflows/ci.yml">CI results</a>
         </div>
       </section>
     </main>
@@ -848,7 +851,7 @@
         ],
         [
           "*emagent handoff*",
-          '<b>* Instruction</b>\nReview the patch. Check the callers of mean().<span class="cursor"></span>\n\n<em>* You</em>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\nmean() now returns None for an empty list.',
+          'Source directory: ~/stats/\nTarget directory: ~/stats/\n\n<b>* Instruction</b>\nReview the patch. Check the callers of mean().<span class="cursor"></span>\n\n<em>* You</em>\nFix the empty input case in @stats.py.\n\n<em>* Claude</em>\nmean() now returns None for an empty list.',
           "Claude → Codex    ·    Org",
         ],
         [

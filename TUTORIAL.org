@@ -220,7 +220,7 @@ other without copying and pasting:
 - *Hand off the latest turn.* Press ~C-c C-v~ to open the latest turn
   as Org, write your notes inline, and press ~C-u C-c C-c~ to send it
   to another chat.
-- *Hand off the whole session.* To move a session to another agent
+- *Hand off the conversation.* To brief another agent
   with your own instruction, use ~M-x emagent-handoff~. The next
   section walks through it.
 - *Hand off Org notes.* Open any Org buffer, narrow it with ~C-x n s~
@@ -231,23 +231,19 @@ other without copying and pasting:
 
 Sometimes you start with one agent and want another to take over. For
 example, Antigravity wrote the first version and you want Claude to
-continue. Handing a session over sends the conversation and your
-instruction to the other agent in one step. Both agents have to work in
-the same directory, so it only offers targets in the project of the
-chat.
+continue. To work in a different directory, open a chat there first.
 
 #+name: handoff
-Run ~M-x emagent-handoff~. Choose an agent, edit the transcript and
-press ~C-c C-c~ to send it.
+Run ~M-x emagent-handoff~ in the source chat. Choose a destination,
+edit the briefing and press ~C-c C-c~ to send it.
 
 1. To start the same command from the chat menu, press ~C-c C-g~ and
    then ~h~. If you bound ~emagent-command-map~, you can use ~C-c a h~.
-2. Choose where it goes. The list has the idle chats of this project,
-   and every agent as “(new session)”. Pick a chat to continue there,
-   or an agent to start a fresh session.
-3. An Org buffer opens. It begins with a note that tells the new agent
-   it takes over, then an *Instruction* heading with your cursor under
-   it, then the conversation. Write what you want, such as “Continue
+2. Choose any idle chat. The picker shows each directory and lists
+   chats in the source directory first. Choosing “(new session)”
+   starts a chat in the source directory.
+3. Check the source and target directories in the Org briefing.
+   Under *Instruction*, write what you want, such as “Continue
    with step 3 and run the tests.” Delete anything in the transcript
    that you don’t want to pass on.
 4. Press ~C-c C-c~. The buffer goes to the other agent as one prompt,
@@ -257,9 +253,9 @@ press ~C-c C-c~ to send it.
 
 The chat you handed over stays open and unchanged. The other agent sees
 your messages and the agent’s answers, but not tool calls, tool output
-or thoughts. The note at the top says so, and asks it to check the
-working tree, for example with ~git status~ and ~git diff~, before it
-trusts the transcript. If the other chat is busy, or the new session
+or thoughts. A handoff does not copy files. If the chats use different
+working trees, uncommitted changes stay in the source tree.
+If the other chat is busy, or the new session
 fails to start, the buffer stays so that you don’t lose your
 instruction.
 

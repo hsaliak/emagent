@@ -27,8 +27,10 @@ For a guided first session, see =TUTORIAL.org= in the repository.
 :DESCRIPTION: Install the two packages.
 :END:
 
-Install emagent with use-package.  It needs Emacs 30 or later and
-access to an ACP agent (see Agents).  Put this in your init file:
+emagent supports Emacs 29.1 and later and requires access to an ACP
+agent (see Agents).  The ~use-package~ setup below requires Emacs 30
+or later for ~:vc~.  On Emacs 29, use ~package-vc-install~ as described
+below.  On Emacs 30 or later, put this in your init file:
 
 #+begin_src emacs-lisp
 (use-package emagent-acp
