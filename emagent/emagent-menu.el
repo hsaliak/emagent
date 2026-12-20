@@ -21,12 +21,11 @@
 (require 'transient)
 (require 'emagent)
 
-(defvar transient--original-buffer)
-
 (defmacro emagent-menu--in-chat (&rest body)
   "Run BODY in the chat buffer that the menu was opened from.
-Transient formats the menu in a temporary buffer, so the menu
-makes the buffer of its caller current, as the Transient manual says."
+Transient formats descriptions in a temporary buffer.  The version
+bundled with Emacs 29 lacks `transient-scope', so use the original
+buffer recorded by Transient while the menu is active."
   (declare (indent 0))
   `(with-current-buffer (if (buffer-live-p transient--original-buffer)
                             transient--original-buffer

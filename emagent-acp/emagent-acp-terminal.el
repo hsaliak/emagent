@@ -224,8 +224,9 @@ A released terminal is not live."
   "Kill the process of TERMINAL when it is live."
   (let ((process (emagent-acp-terminal-process terminal)))
     (when (process-live-p process)
-      (ignore-errors (signal-process (- (process-id process)) 'SIGTERM))
-      (ignore-errors (kill-process process)))))
+      (with-demoted-errors "Terminal SIGTERM: %S"
+        (signal-process (- (process-id process)) 'SIGTERM))
+      (with-demoted-errors "Terminal kill: %S" (kill-process process)))))
 
 (defun emagent-acp-terminal--serve (terminal method reply)
   "Serve METHOD, other than `terminal/create', on TERMINAL through REPLY."

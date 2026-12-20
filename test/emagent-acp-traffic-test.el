@@ -100,6 +100,13 @@
     (should (equal (emagent-acp-traffic-redact (expand-file-name "a" tmp)) "$TMPDIR/a"))
     (should (equal (emagent-acp-traffic-redact (expand-file-name "~/a")) "~/a"))))
 
+(ert-deftest emagent-acp-traffic-malformed-lines ()
+  "Skip invalid and truncated JSON without losing the next message."
+  (emagent-traffic-test-with-file file
+    (write-region "invalid\n{\n{\"id\":1}\n" nil file nil 'silent)
+    (emagent-acp-traffic-redact-file file)
+    (should (equal (emagent-acp-traffic-read file t) '((:id 1))))))
+
 (ert-deftest emagent-acp-traffic-redact-file-again ()
   "A recorded log can be redacted again in place."
   (emagent-traffic-test-with-file file

@@ -1071,7 +1071,7 @@ the first.  A button shows all."
     (let ((json (emagent-acp-json-serialize object)))
       (if (> (length json) 20000)
           json
-        (or (ignore-errors
+        (or (ignore-error (json-error json-parse-error end-of-file)
               (with-temp-buffer
                 (insert json)
                 (json-pretty-print-buffer)
@@ -1983,6 +1983,7 @@ read-only; type the next prompt below it and send it with
   (setq-local mode-line-process '(:eval (emagent--mode-line)))
   (setq-local header-line-format '(:eval (emagent--header-line)))
   (setq-local org-startup-folded 'showall)
+  (add-hook 'emagent-mode-hook #'emagent--setup-imenu nil t)
   (add-hook 'completion-at-point-functions #'emagent-complete-command nil t)
   (yank-media-handler "image/.*" #'emagent-clipboard-yank-media)
   (add-hook 'completion-at-point-functions #'emagent-complete-file nil t)
@@ -2072,8 +2073,6 @@ Outside the input area, run the command that \\`M-p' has in Org."
 (defun emagent--setup-imenu ()
   "Use the imenu index of the chat in this buffer."
   (setq-local imenu-create-index-function #'emagent--imenu-index))
-
-(add-hook 'emagent-mode-hook #'emagent--setup-imenu)
 
 (defun emagent--make-view (connection directory &optional name)
   "Return a new view and chat buffer for CONNECTION in DIRECTORY.
@@ -2716,7 +2715,7 @@ Else note REASON in the chat."
   (unless emagent--history-loaded
     (setq emagent--history-loaded t)
     (when (file-readable-p emagent-history-file)
-      (let ((saved (ignore-errors
+      (let ((saved (ignore-error (file-error invalid-read-syntax end-of-file)
                      (with-temp-buffer
                        (insert-file-contents emagent-history-file)
                        (read (current-buffer))))))
@@ -2729,7 +2728,7 @@ Else note REASON in the chat."
   (emagent--history-load)
   (setq emagent-history (seq-take (cons text (delete text emagent-history))
                                   emagent-history-length))
-  (ignore-errors
+  (ignore-error file-error
     (with-temp-file emagent-history-file
       (let ((print-length nil) (print-level nil))
         (insert ";; emagent prompt history -*- lisp-data -*-\n")

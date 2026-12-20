@@ -275,7 +275,8 @@ that is a raw message, without the log envelope, is redacted whole."
       (goto-char (point-min))
       (while (not (eobp))
         (let* ((line (buffer-substring-no-properties (point) (line-end-position)))
-               (object (ignore-errors (emagent-acp-json-parse line))))
+               (object (ignore-error (json-parse-error json-end-of-file)
+                         (emagent-acp-json-parse line))))
           (push (cond ((not (consp object)) line)
                       ((plist-member object :msg)
                        (emagent-acp-json-serialize
@@ -300,7 +301,8 @@ as written, including timestamps and any truncation marker."
     (let ((messages nil))
       (while (not (eobp))
         (let* ((line (buffer-substring-no-properties (point) (line-end-position)))
-               (object (ignore-errors (emagent-acp-json-parse line))))
+               (object (ignore-error (json-parse-error json-end-of-file)
+                         (emagent-acp-json-parse line))))
           (when (consp object)
             (cond
              (envelopes (push object messages))

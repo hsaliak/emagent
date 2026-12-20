@@ -188,6 +188,10 @@ agent and model immediately below `Author`.
 
 ## Commits
 
+Before committing, verify that `git var GIT_AUTHOR_IDENT` and
+`git var GIT_COMMITTER_IDENT` each use the corresponding user's own
+[GitHub noreply address](https://docs.github.com/en/account-and-profile/reference/email-addresses-reference).
+
 Use Conventional Commits. Record notable user-facing changes (new commands,
 options, behavior changes, or protocol updates) in `CHANGELOG.org` under a
 dated `* YYYY-MM-DD` heading in the same commit.
