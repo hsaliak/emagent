@@ -320,10 +320,13 @@ Take it over: read the transcript below, then do what the instruction
 asks.  If the instruction is empty, continue the work where the
 transcript stops.
 
-Tool calls, tool output and thoughts are not in the transcript, so the
-working tree may hold changes that it does not describe.  Check it, for
-example with `git status' and `git diff', before you rely on the
-transcript."
+Tool calls, tool output and thoughts are omitted from the transcript.
+The source working tree may contain changes that the transcript does
+not describe.  Inspect it if relevant and accessible.
+
+You are working in the target directory.  Verify its current state
+before continuing.  Do not assume changes from the source are present
+here."
   "The text before the instruction in a handoff buffer.
 The arguments are the source agent, source directory and target directory.")
 

@@ -317,7 +317,10 @@ calling `:on-session'.  Insert TEXT as the instruction first.  Return
                  (format "#+TITLE: Handoff from fake\n\nSource agent: fake\nSource directory: %s\nTarget directory: %s\n"
                          directory directory)
                  text)))
-      (should (string-search "Tool calls, tool output and thoughts are not in the transcript" text))
+      (should (string-search "Tool calls, tool output and thoughts are omitted" text))
+      (should (string-search "The source working tree may contain changes" text))
+      (should (string-search "You are working in the target directory" text))
+      (should (string-search "Do not assume changes from the source are present" text))
       (should (string-suffix-p "\n\n* Instruction\n\n* Transcript\n** You\nquestion\n** Assistant\n*** Heading\nanswer\n"
                                text))
       (should-not (string-search "TOOLOUTPUT" text))
