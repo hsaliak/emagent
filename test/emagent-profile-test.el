@@ -6,7 +6,7 @@
 
 ;; Enforces docs/CONFORMANCE.org rules 1 to 3: the package code names no
 ;; agent and never reads or writes `_meta'.  Only the agent registry
-;; may name agents.
+;; and attribution headers may name agents.
 
 ;;; Code:
 
@@ -14,7 +14,7 @@
 (require 'emagent-test-helpers)
 
 (defconst emagent-profile-test--registry "emagent-agents.el"
-  "The only package file that may name an agent.")
+  "The only package file that may name an agent in code.")
 
 (defconst emagent-profile-test--forbidden
   '("claude" "codex" "agy" "antigravity" "gemini" "grok" "goose")
@@ -26,11 +26,19 @@
     (append (directory-files (expand-file-name "emagent-acp" root) t "\\.el\\'")
             (directory-files (expand-file-name "emagent" root) t "\\.el\\'"))))
 
-(defun emagent-profile-test--hits (file regexp)
-  "Return the lines of FILE that match REGEXP, case-insensitively."
+(defun emagent-profile-test--hits (file regexp &optional skip-credits)
+  "Return lines of FILE matching REGEXP, ignoring case.
+With SKIP-CREDITS, omit Assisted-by lines from the package header."
   (with-temp-buffer
     (insert-file-contents file)
     (let ((case-fold-search t) (hits nil))
+      (goto-char (point-min))
+      (when (and skip-credits (re-search-forward "^;;; Commentary:" nil t))
+        (save-restriction
+          (narrow-to-region (point-min) (point))
+          (goto-char (point-min))
+          (while (re-search-forward "^;; Assisted-by: .+$" nil t)
+            (replace-match ""))))
       (goto-char (point-min))
       (while (re-search-forward regexp nil t)
         (push (format "%s:%d: %s" (file-name-nondirectory file)
@@ -42,12 +50,12 @@
       (nreverse hits))))
 
 (ert-deftest emagent-profile-no-agent-names ()
-  "Agent names appear only in the agent registry."
+  "Agent names appear only in the agent registry and attribution headers."
   (let ((regexp (concat "\\_<" (regexp-opt emagent-profile-test--forbidden) "\\_>"))
         (hits nil))
     (dolist (file (emagent-profile-test--package-files))
       (unless (equal (file-name-nondirectory file) emagent-profile-test--registry)
-        (setq hits (append hits (emagent-profile-test--hits file regexp)))))
+        (setq hits (append hits (emagent-profile-test--hits file regexp t)))))
     (should (equal hits nil))))
 
 (ert-deftest emagent-profile-no-meta ()

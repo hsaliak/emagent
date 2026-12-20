@@ -31,8 +31,9 @@ copy is in `docs/acp/`.
    keys, unknown notifications, and unknown enum values. Do not fail on
    them.
 2. **No special cases for agents.** No code path may depend on which agent
-   is connected. Agent names appear only in the agent registry, and a lint
-   test enforces this. When an agent breaks the spec, tolerate it, count
+   is connected. Outside attribution headers, agent names appear only
+   in the agent registry. A lint test enforces this. When an agent
+   breaks the spec, tolerate it, count
    it, and record the loss in the CONFORMANCE.org matrix. Do not add a
    workaround. Consistency is more important than streaming latency.
 3. **Layering.** `emagent-*` UI code uses only the public API of
@@ -167,6 +168,23 @@ tools/acp-probe.py --prompt "hi" -- npx -y @agentclientprotocol/claude-agent-acp
 | Claude | `npx -y @agentclientprotocol/claude-agent-acp` |
 | Codex | `npx -y @agentclientprotocol/codex-acp` |
 | Antigravity | `agy acp` (agy 1.5.23 or later) |
+
+## AI attribution
+
+When an AI coding agent helps write package code, update the affected
+package's main file (`emagent/emagent.el` or `emagent-acp/emagent-acp.el`).
+Follow [MELPA's guidance](https://github.com/melpa/melpa/blob/master/CONTRIBUTING.org)
+and put one `;; Assisted-by: AGENT_NAME:MODEL_VERSION` line per distinct
+agent and model immediately below `Author`.
+
+- For work done through Emagent, use
+  `;; Assisted-by: Emagent/AGENT_NAME:MODEL_VERSION`.
+- Preserve existing credits and avoid duplicates. Verify the agent, model
+  version and client from the session or contributor. Ask when unsure.
+- Keep the human author and maintainer. The maintainer reviews all
+  AI-assisted contributions before merging.
+- Keep the GPL-3.0-or-later SPDX notice in every source file and the full
+  license in `LICENSE`.
 
 ## Commits
 

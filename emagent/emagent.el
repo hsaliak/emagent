@@ -1,6 +1,10 @@
 ;;; emagent.el --- Chat with ACP agents in Org buffers -*- lexical-binding: t; -*-
 
 ;; Author: hsaliak
+;; Assisted-by: Claude:claude-opus-5-5
+;; Assisted-by: Claude:claude-sonnet-5-5
+;; Assisted-by: Emagent/Codex:gpt-6
+;; Maintainer: Kailash Sethuraman <hsaliak@gmail.com>
 ;; Version: 0.1.0
 ;; URL: https://github.com/hsaliak/emagent
 ;; Keywords: tools, processes, outlines
