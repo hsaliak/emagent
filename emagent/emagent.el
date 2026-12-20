@@ -4,6 +4,7 @@
 ;; Assisted-by: Claude:claude-opus-5-5
 ;; Assisted-by: Claude:claude-sonnet-5-5
 ;; Assisted-by: Emagent/Codex:gpt-6
+;; Assisted-by: Codex:gpt-6
 ;; Maintainer: hsaliak <https://github.com/hsaliak>
 ;; Version: 0.1.0
 ;; URL: https://github.com/hsaliak/emagent
@@ -1951,8 +1952,7 @@ location; elsewhere it does what Org does."
   "C-c C-v" #'emagent-transcript-review
   "C-c C-w" #'emagent-show-side-panes
   "C-c C-e" #'emagent-export-org
-  "C-c C-z" #'emagent-fold-tool-calls
-  "C-c C-o" #'emagent-unfold-tool-calls
+  "C-c C-z" #'emagent-toggle-tool-calls
   "C-c C-g" #'emagent-menu
   "S-<return>" (emagent--bind-when #'emagent--in-input-p #'newline)
   "C-j" (emagent--bind-when #'emagent--in-input-p #'newline)
@@ -3156,6 +3156,21 @@ The choices are built from the options that the agent advertises."
   "Unfold every tool call section."
   (interactive)
   (emagent--set-tools-folded nil))
+
+(defun emagent-toggle-tool-calls ()
+  "Unfold all tool calls if any tool body is folded, otherwise fold all."
+  (interactive)
+  (save-restriction
+    (widen)
+    (let ((regions (emagent--view-regions (emagent--view))))
+      (emagent--set-tools-folded
+       (not (cl-loop for key being the hash-keys of regions
+                     using (hash-values region)
+                     thereis (and (eq (car key) 'tool)
+                                  (save-excursion
+                                    (goto-char (car region))
+                                    (< (line-end-position) (1- (cdr region))))
+                                  (emagent--folded-p (car region)))))))))
 
 ;;;; Session list
 

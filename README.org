@@ -201,7 +201,8 @@ Keys in the chat buffer:
 | ~C-c C-s~ | Switch to the selected session and replace the current chat by default. |
 | ~C-u C-c C-s~ | Switch to the selected session and keep the source chat open by default. |
 | ~C-c C-i~ | Show session status, connection lifecycle, and agent stderr. |
-| ~C-c C-z~, ~C-c C-o~ | Fold all tool calls, unfold them. ~TAB~ folds one section. |
+| ~C-c C-z~ or ~f~ in the chat menu | Toggle folding for all tool calls. ~TAB~ toggles one section. |
+| ~C-c C-o~ | Open the link at point using Org. |
 
 Set ~emagent-switch-replace-buffer~ to nil to swap the two shortcuts.
 
