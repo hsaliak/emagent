@@ -1985,7 +1985,6 @@ location; elsewhere it does what Org does."
   "M-p" #'emagent-previous-prompt
   "M-n" #'emagent-next-prompt
   ;; Active only where they apply: see `emagent--bind-when'.
-  "?" (emagent--bind-when #'emagent--in-transcript-p #'emagent-menu)
   "n" (emagent--bind-when #'emagent--in-transcript-p #'emagent-next-turn)
   "p" (emagent--bind-when #'emagent--in-transcript-p #'emagent-previous-turn)
   "a" (emagent--bind-when #'emagent--in-open-permission-p #'emagent-permission-allow)
