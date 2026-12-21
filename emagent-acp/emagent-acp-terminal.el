@@ -281,7 +281,7 @@ Covers CSI (`ESC ['), OSC (`ESC ]' terminated by BEL or ST),
 nF (`ESC' intermediate final), and two-byte escape sequences.")
 
 (defconst emagent-acp-terminal--control-char-regexp
-  (rx (any "\0-\b" "\v\f\r" "\016-\037" "\177"))
+  (rx (in "\0-\b" "\v\f\r" "\016-\037" "\177"))
   "Regexp matching C0 control characters (except TAB and LF) and DEL.")
 
 (defun emagent-acp-terminal-display-text (text)

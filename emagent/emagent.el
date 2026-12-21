@@ -359,7 +359,7 @@ The function is called with the ready connection.")
 ;;;; Small helpers
 
 (defconst emagent--control-chars-regexp
-  (rx (+ (any "\0-\037" "\177" "\u0080-\u009f")))
+  (rx (+ (in "\0-\037" "\177" "\u0080-\u009f")))
   "Regexp matching runs of C0, DEL, or C1 control characters.")
 
 (defun emagent--one-line (text)
@@ -798,7 +798,7 @@ undo records, so the records of the input must move with it."
   (insert (if role (propertize text 'emagent-role role) text)))
 
 (defconst emagent--terminal-control-regexp
-  (rx (any "\0-\b" "\v\f\r" "\016-\037" "\177"))
+  (rx (in "\0-\b" "\v\f\r" "\016-\037" "\177"))
   "Regexp matching C0 control characters (except TAB and LF) and DEL.")
 
 (defun emagent--clean (text)
@@ -861,7 +861,7 @@ The incomplete last line waits in the partial slot."
             (insert output)))))))
 
 (defconst emagent--structure-lead-regexp
-  (rx bos (* (any " \t")) (any "`~#*:,|"))
+  (rx bos (* (in " \t")) (in "`~#*:,|"))
   "Regexp matching a partial line that may begin Markdown or Org structure.
 Matches optional leading horizontal whitespace followed by a fence,
 heading, keyword, drawer, or table prefix character.")
@@ -2768,7 +2768,7 @@ Else note REASON in the chat."
       (buffer-string))))
 
 (defconst emagent--binary-byte-regexp
-  (rx (any "\0-\10" "\16-\37" "\177"))
+  (rx (in "\0-\10" "\16-\37" "\177"))
   "Regexp matching non-whitespace control bytes used to detect binary files.
 Matches 0x00-0x08, 0x0E-0x1F, and 0x7F (excluding TAB, LF, VT, FF, CR).")
 

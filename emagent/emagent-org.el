@@ -40,11 +40,11 @@
 
 (defconst emagent-org--fence-regexp
   (rx bos
-      (group (* (any " \t")))
+      (group (* (in " \t")))
       (group (or (>= 3 ?`)
                  (>= 3 ?~)))
-      (* (any " \t"))
-      (group (* (not (any ?` space))))
+      (* (in " \t"))
+      (group (* (not (in ?` space))))
       (* (not ?`))
       eos)
   "Regexp matching a Markdown fenced code block delimiter line.
@@ -53,11 +53,11 @@ Group 1 is the leading indentation, group 2 is the fence marker
 info-string language.")
 
 (defconst emagent-org--link-regexp
-  (rx "[" (group (+ (not (any "]" "\n")))) "]("
-      (group (or (seq (group "/" (not (any "/:) \t\n")) (* (not (any ":) \t\n"))))
+  (rx "[" (group (+ (not (in "]" "\n")))) "]("
+      (group (or (seq (group "/" (not (in "/:) \t\n")) (* (not (in ":) \t\n"))))
                       ":"
                       (group (in "1-9") (* (in "0-9"))))
-                 (+ (not (any ") \n")))))
+                 (+ (not (in ") \n")))))
       ")")
   "Regexp matching a Markdown inline link `[LABEL](TARGET)'.
 Group 1 is the link label.  Group 2 is the full target.  When the
@@ -65,22 +65,22 @@ target is an absolute path with a line number (`/PATH:LINE'),
 group 3 is the path and group 4 is the 1-based line number.")
 
 (defconst emagent-org--block-escape-regexp
-  (rx bos (* (any " \t")) (or "*" "#+" ",*" ",#+"))
+  (rx bos (* (in " \t")) (or "*" "#+" ",*" ",#+"))
   "Regexp matching a line inside an Org block that needs comma escaping.
 Matches optional leading horizontal whitespace followed by `*',
 `#+', `,*', or `,#+'.")
 
 (defconst emagent-org--bold-regexp
-  (rx "**" (group (+? (not (any "*" "\n")))) "**")
+  (rx "**" (group (+? (not (in "*" "\n")))) "**")
   "Regexp matching a Markdown `**bold**' span on a single line.
 Group 1 is the bold text.")
 
 (defconst emagent-org--heading-regexp
   (rx bos
       (group (repeat 1 6 ?#))
-      (+ (any " \t"))
+      (+ (in " \t"))
       (group (*? nonl))
-      (* (any " \t#"))
+      (* (in " \t#"))
       eos)
   "Regexp matching a Markdown ATX heading line.
 Group 1 is the leading `#' markers (1 to 6) and group 2 is the
@@ -88,8 +88,8 @@ heading text with trailing whitespace and `#' characters stripped.")
 
 (defconst emagent-org--org-structure-regexp
   (rx bos (or (seq (+ "*") " ")
-              (seq (* (any " \t")) "#+")
-              (seq (* (any " \t")) ":" (+ (any "A-Za-z_")) ":" (* (any " \t")) eos)))
+              (seq (* (in " \t")) "#+")
+              (seq (* (in " \t")) ":" (+ (in "A-Za-z_")) ":" (* (in " \t")) eos)))
   "Regexp matching a line that Org would interpret as structure.
 Matches an Org heading (`* '), an Org keyword (`#+'), or a drawer
 delimiter (`:NAME:').")
