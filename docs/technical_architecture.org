@@ -321,7 +321,7 @@ synchronous helpers of the tests.
 - *Chat sections and menu* (~emagent.el~, ~emagent-menu.el~): the render
   path puts an ~emagent-section~ property on each section, and
   ~menu-item~ key bindings with a ~:filter~ give section keys (permission,
-  tool call, turn) that fall through to self-insert elsewhere. The ~?~
+  tool call, turn) that fall through to self-insert elsewhere. The ~C-c =~
   menu is a ~transient~ that reads the typed config options of the session.
   The header line and the spinner (a timer that runs only while the session
   works), imenu, and the completion metadata of the pickers use only the
