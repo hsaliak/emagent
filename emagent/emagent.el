@@ -2863,6 +2863,21 @@ The attachments of VIEW wait for it too.  NO-HISTORY is as in
                                         emagent-large-input-lines (length input)))))
         (user-error "Not sent")))))
 
+(defconst emagent--at-mention-regexp
+  (rx (or string-start (any " \t\n"))
+      "@"
+      (or (seq "\"" (group (+ (not (any "\"\n")))) "\"")
+          (group (+ (not (any " \t\n\""))))))
+  "Regexp matching an @file mention in prompt input.
+Matches `@\"PATH\"' (quoted, allowing spaces) or `@PATH' (unquoted)
+at the start of input or after whitespace.
+Group 1 is the path inside quotes (without the quotes).
+Group 2 is the unquoted path.")
+
+(defconst emagent--at-mention-trailing-punctuation-regexp
+  (rx (+ (any ".,;:!?)")))
+  "Regexp matching trailing sentence punctuation stripped from unquoted @PATH.")
+
 (defun emagent--mentioned-files (view input)
   "Return the files that INPUT mentions as @PATH or @\"PATH\", in VIEW's roots.
 PATH is relative to the directory of VIEW.  Only an existing regular
@@ -2872,12 +2887,11 @@ file inside the roots counts; the roots are checked, not guessed."
                    (emagent-acp-session-roots session)
                  (list (emagent--view-directory view))))
         (files nil) (start 0))
-    (while (string-match
-            "\\(?:\\`\\|[ \t\n]\\)@\\(?:\"\\([^\"\n]+\\)\"\\|\\([^ \t\n\"]+\\)\\)"
-            input start)
+    (while (string-match emagent--at-mention-regexp input start)
       (setq start (match-end 0))
       (let* ((raw (or (match-string 1 input)
-                      (string-trim-right (match-string 2 input) "[.,;:!?)]+")))
+                      (string-trim-right (match-string 2 input)
+                                         emagent--at-mention-trailing-punctuation-regexp)))
              (file (and (not (string-empty-p raw))
                         (expand-file-name raw directory))))
         (when (and file
