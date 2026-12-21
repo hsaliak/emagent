@@ -2938,18 +2938,18 @@ INPUT-START is the start of the editable input area."
 (defun emagent--complete-file-exit (quoted candidate status)
   "Quote CANDIDATE when it has whitespace or close an open quote.
 QUOTED is non-nil when completing inside @\"...\".  STATUS is the
-completion exit status."
+completion exit status.  Directory candidates stay unclosed so
+path completion can continue."
   (when (memq status '(finished sole))
-    (cond
-     (quoted
-      (unless (eq (char-after) ?\")
-        (insert "\"")))
-     ((string-match-p "[ \t]" candidate)
-      (let ((start (- (point) (length candidate))))
+    (let ((needs-quote (or quoted (string-match-p "[ \t]" candidate))))
+      (when (and needs-quote (not quoted))
         (save-excursion
-          (goto-char start)
-          (insert "\""))
-        (insert "\""))))))
+          (goto-char (- (point) (length candidate)))
+          (insert "\"")))
+      (when (and needs-quote
+                 (not (directory-name-p candidate))
+                 (not (eq (char-after) ?\")))
+        (insert "\"")))))
 
 (defun emagent-complete-file ()
   "Complete @PATH or @\"PATH\" at point with project or directory files.
