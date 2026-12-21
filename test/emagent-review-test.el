@@ -715,6 +715,73 @@ calling `:on-session'.  Insert TEXT as the instruction first.  Return
                            (list (list :file file)))))
         (delete-file file)))))
 
+(ert-deftest emagent-attach-buffer-full-and-region ()
+  "`emagent-attach-buffer' attaches the active region or the whole buffer."
+  (emagent-review-test-with-chat chat
+    (let ((view (emagent-test-chat-view chat))
+          (emagent--connections (list (emagent-test-chat-connection chat))))
+      ;; Full buffer when no region is active.
+      (with-temp-buffer
+        (insert "line1\nline2\nline3\n")
+        (emagent-attach-buffer nil view)
+        (let ((item (car (emagent--view-attachments view))))
+          (should (equal (plist-get item :text) "line1\nline2\nline3\n"))
+          (should (string-prefix-p "emacs-buffer:" (plist-get item :uri)))
+          (should (string-match-p ":1-3\\'" (plist-get item :label)))))
+      ;; Active region only when region is active.
+      (with-temp-buffer
+        (let ((transient-mark-mode t))
+          (insert "line1\nline2\nline3\n")
+          (goto-char (point-min))
+          (forward-line 1)
+          (set-mark (point))
+          (forward-line 1)
+          (activate-mark)
+          (emagent-attach-buffer nil view)
+          (let ((item (car (emagent--view-attachments view))))
+            (should (equal (plist-get item :text) "line2\n"))
+            (should (string-match-p ":2-2\\'" (plist-get item :label))))))
+      ;; Interactive call from an `emagent-mode' chat buffer prompts via `read-buffer'.
+      (let ((src (generate-new-buffer " *emagent-attach-src*"))
+            (prompted nil))
+        (unwind-protect
+            (progn
+              (with-current-buffer src (insert "from-chat-prompt\n"))
+              (with-current-buffer (emagent--view-buffer view)
+                (cl-letf (((symbol-function 'read-buffer)
+                           (lambda (&rest _)
+                             (setq prompted t)
+                             (buffer-name src))))
+                  (call-interactively #'emagent-attach-buffer)))
+              (should prompted)
+              (should (equal (plist-get (car (emagent--view-attachments view)) :text)
+                             "from-chat-prompt\n")))
+          (kill-buffer src))))))
+
+(ert-deftest emagent-remove-and-clear-attachments ()
+  "`emagent-remove-attachment' and `emagent-clear-attachments' update the view."
+  (emagent-review-test-with-chat chat
+    (let ((view (emagent-test-chat-view chat)))
+      (should-error (emagent-remove-attachment view) :type 'user-error)
+      (emagent-attach-file "/tmp/emagent-a.txt" view)
+      (with-temp-buffer
+        (insert "hello\n")
+        (emagent-attach-buffer nil view))
+      (should (= (length (emagent--view-attachments view)) 2))
+      ;; Remove the first attachment (the file).
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt table &rest _)
+                   (car (all-completions "" table)))))
+        (emagent-remove-attachment view))
+      (should (= (length (emagent--view-attachments view)) 1))
+      (should (equal (plist-get (car (emagent--view-attachments view)) :text) "hello\n"))
+      ;; Clear remaining attachments and verify mode-line/header-line drop the indicator.
+      (emagent-clear-attachments view)
+      (should-not (emagent--view-attachments view))
+      (with-current-buffer (emagent--view-buffer view)
+        (should-not (string-match-p "\\+[0-9]+ attached" (emagent--header-line)))
+        (should-not (string-match-p " \\+[0-9]+\\]" (emagent--mode-line)))))))
+
 ;;;; Refine
 
 (ert-deftest emagent-refine-placement-from-capabilities ()

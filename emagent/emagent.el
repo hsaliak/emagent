@@ -3066,6 +3066,71 @@ is more than one."
     (emagent--attach-item (or view (emagent-read-view "Attach to chat: "))
                           (car item) (cdr item))))
 
+;;;###autoload
+(defun emagent-attach-buffer (&optional buffer view)
+  "Attach BUFFER (or its active region) to the next prompt of VIEW.
+When BUFFER is nil, use the current buffer.  Interactively, prompt for
+a buffer when invoked from an `emagent-mode' chat buffer or with a
+prefix argument; otherwise attach the current buffer (or its active
+region)."
+  (interactive
+   (list (when (or current-prefix-arg (derived-mode-p 'emagent-mode))
+           (read-buffer "Attach buffer: " (other-buffer (current-buffer) t) t))))
+  (let* ((target-view (or view (emagent-read-view "Attach to chat: ")))
+         (buf (if buffer
+                  (or (get-buffer buffer) (user-error "No such buffer: %s" buffer))
+                (current-buffer)))
+         (item (with-current-buffer buf
+                 (if (use-region-p)
+                     (emagent-region-item (region-beginning) (region-end))
+                   (emagent-region-item (point-min) (point-max))))))
+    (emagent--attach-item target-view (car item) (cdr item))))
+
+(defun emagent--attachment-label (item)
+  "Return a human-readable label for attachment ITEM."
+  (or (plist-get item :label)
+      (when-let* ((file (plist-get item :file)))
+        (abbreviate-file-name file))
+      (plist-get item :uri)
+      "(attachment)"))
+
+;;;###autoload
+(defun emagent-remove-attachment (&optional view)
+  "Remove one queued attachment from VIEW (default: this chat)."
+  (interactive)
+  (let* ((view (or view (emagent-read-view "Remove attachment from chat: ")))
+         (attachments (emagent--view-attachments view)))
+    (unless attachments
+      (user-error "No attachments queued"))
+    (let* ((items (reverse attachments))
+           (choices (cl-loop for item in items
+                             for index from 1
+                             collect (cons (format "%d: %s" index (emagent--attachment-label item))
+                                           item)))
+           (choice (completing-read
+                    "Remove attachment: "
+                    (emagent--completion-table (mapcar #'car choices))
+                    nil t))
+           (target (cdr (assoc choice choices))))
+      (setf (emagent--view-attachments view)
+            (delq target (emagent--view-attachments view)))
+      (emagent--update-mode-line view)
+      (message "Removed attachment %s (%d remaining)"
+               (emagent--attachment-label target)
+               (length (emagent--view-attachments view))))))
+
+;;;###autoload
+(defun emagent-clear-attachments (&optional view)
+  "Clear all queued attachments from VIEW (default: this chat)."
+  (interactive)
+  (let* ((view (or view (emagent-read-view "Clear attachments from chat: ")))
+         (count (length (emagent--view-attachments view))))
+    (if (= count 0)
+        (message "No attachments queued")
+      (setf (emagent--view-attachments view) nil)
+      (emagent--update-mode-line view)
+      (message "Cleared %d attachment%s" count (if (= count 1) "" "s")))))
+
 ;;;; Configuration and status
 
 (defun emagent--set-option (session option)
@@ -3197,6 +3262,7 @@ It has no default binding.  Bind it to a key of your choice:
   "r" #'emagent-refine
   "c" #'emagent-region
   "SPC" #'emagent-attach-region
+  "B" #'emagent-attach-buffer
   "f" #'emagent-attach-file
   "b" #'emagent-send-buffer
   "d" #'emagent-diff-review
