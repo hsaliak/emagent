@@ -1978,7 +1978,7 @@ location; elsewhere it does what Org does."
   "C-c C-w" #'emagent-show-side-panes
   "C-c C-e" #'emagent-export-org
   "C-c C-z" #'emagent-toggle-tool-calls
-  "C-c C-q" #'emagent-menu
+  "C-c =" #'emagent-menu
   "S-<return>" (emagent--bind-when #'emagent--in-input-p #'newline)
   "C-j" (emagent--bind-when #'emagent--in-input-p #'newline)
   "M-r" (emagent--bind-when #'emagent--in-input-p #'emagent-search-history)

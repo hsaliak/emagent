@@ -20,7 +20,7 @@ Notable changes to ~emagent~ and ~emagent-acp~.
     ~C-c C-n~, ~C-c C-p~, and ~C-c C-u~ so Emacs prefix help and Org
     heading navigation (~org-next-visible-heading~,
     ~org-previous-visible-heading~, ~outline-up-heading~) work.
-  - Move ~emagent-menu~ from ~C-c C-g~ to ~C-c C-q~ so ~C-c C-g~ aborts
+  - Move ~emagent-menu~ from ~C-c C-g~ to ~C-c =~ so ~C-c C-g~ aborts
     the ~C-c~ prefix as expected, and add ~emagent-paste-image~ (~P~)
     and ~emagent-next-active~ (~u~) to the menu alongside
     ~emagent-resend-last~ (~r~).

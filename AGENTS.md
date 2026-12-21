@@ -123,8 +123,8 @@ regression of more than 10% needs an explanation.
   - Arrays must be vectors.
   - `false` is `:false`.
   - `null` is `:null`.
-- Key bindings follow the Emacs rules. Major modes use `C-c C-LETTER`.
-  `C-c LETTER` is for users.
+- Key bindings follow the Emacs rules. Major modes use `C-c C-LETTER`
+  or `C-c PUNCTUATION`. `C-c LETTER` is for users.
 - Do not use `sit-for` or `sleep-for` in library code.
 - Keep each definition at cyclomatic complexity 15 or less and cognitive
   complexity 20 or less (`make complexity`, run in CI). Split a function

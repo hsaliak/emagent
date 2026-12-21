@@ -220,7 +220,7 @@ to complete a file name relative to the session directory.  In either
 case, press =C-M-i= (=M-TAB= in stock Emacs), or run
 =M-x completion-at-point= if your setup intercepts the key.  To pick
 and send an agent command from the minibuffer, use =C-u C-c C-c= or
-choose =Agent command…= in the chat menu (=C-c C-q=).
+choose =Agent command…= in the chat menu (=C-c ==).
 
 emagent uses Emacs's standard completion interfaces.  In the prompt,
 it supplies candidates through ~completion-at-point-functions~, so
@@ -439,7 +439,7 @@ always, =r= rejects, and =R= rejects always (when the agent offers the
 choice).  On a tool call, =RET= visits the file of its location (it
 asks first outside the session roots), =d= shows its diff, and =s= shows
 all of a truncated output.  In the transcript, =n= and =p= move
-between turns and =?= opens the chat menu.  =C-c C-q= opens it from
+between turns and =?= opens the chat menu.  =C-c == opens it from
 anywhere in the chat.  It includes commands for the prompt, session
 settings, permissions, and review.
 
