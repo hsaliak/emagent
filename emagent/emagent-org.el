@@ -39,20 +39,66 @@
   (fence-indent 0 :documentation "Indent of the open fence."))
 
 (defconst emagent-org--fence-regexp
-  "\\`\\([ \t]*\\)\\(`\\{3,\\}\\|~\\{3,\\}\\)[ \t]*\\([^`[:space:]]*\\)[^`]*\\'"
-  "Regexp for a Markdown fence line: indent, fence, language.")
+  (rx bos
+      (group (* (any " \t")))
+      (group (or (>= 3 ?`)
+                 (>= 3 ?~)))
+      (* (any " \t"))
+      (group (* (not (any ?` space))))
+      (* (not ?`))
+      eos)
+  "Regexp matching a Markdown fenced code block delimiter line.
+Group 1 is the leading indentation, group 2 is the fence marker
+\(three or more backticks or tildes), and group 3 is the optional
+info-string language.")
 
 (defconst emagent-org--link-regexp
-  (concat "\\[\\([^]\n]+\\)\\]("
-          "\\(\\(?:\\(/[^/:) \t\n][^:) \t\n]*\\):\\([1-9][0-9]*\\)"
-          "\\|[^) \n]+\\)\\))")
-  "Regexp for a Markdown link: label, target, and optional local path and line.")
+  (rx "[" (group (+ (not (any "]" "\n")))) "]("
+      (group (or (seq (group "/" (not (any "/:) \t\n")) (* (not (any ":) \t\n"))))
+                      ":"
+                      (group (in "1-9") (* (in "0-9"))))
+                 (+ (not (any ") \n")))))
+      ")")
+  "Regexp matching a Markdown inline link `[LABEL](TARGET)'.
+Group 1 is the link label.  Group 2 is the full target.  When the
+target is an absolute path with a line number (`/PATH:LINE'),
+group 3 is the path and group 4 is the 1-based line number.")
+
+(defconst emagent-org--block-escape-regexp
+  (rx bos (* (any " \t")) (or "*" "#+" ",*" ",#+"))
+  "Regexp matching a line inside an Org block that needs comma escaping.
+Matches optional leading horizontal whitespace followed by `*',
+`#+', `,*', or `,#+'.")
+
+(defconst emagent-org--bold-regexp
+  (rx "**" (group (+? (not (any "*" "\n")))) "**")
+  "Regexp matching a Markdown `**bold**' span on a single line.
+Group 1 is the bold text.")
+
+(defconst emagent-org--heading-regexp
+  (rx bos
+      (group (repeat 1 6 ?#))
+      (+ (any " \t"))
+      (group (*? nonl))
+      (* (any " \t#"))
+      eos)
+  "Regexp matching a Markdown ATX heading line.
+Group 1 is the leading `#' markers (1 to 6) and group 2 is the
+heading text with trailing whitespace and `#' characters stripped.")
+
+(defconst emagent-org--org-structure-regexp
+  (rx bos (or (seq (+ "*") " ")
+              (seq (* (any " \t")) "#+")
+              (seq (* (any " \t")) ":" (+ (any "A-Za-z_")) ":" (* (any " \t")) eos)))
+  "Regexp matching a line that Org would interpret as structure.
+Matches an Org heading (`* '), an Org keyword (`#+'), or a drawer
+delimiter (`:NAME:').")
 
 (defun emagent-org-escape-block-line (line)
   "Return LINE escaped for the inside of an Org block."
   (if (and (not (string-empty-p line))
            (memq (aref line 0) '(?* ?# ?, ?\s ?\t))
-           (string-match-p "\\`[ \t]*\\(\\*\\|#\\+\\|,\\*\\|,#\\+\\)" line))
+           (string-match-p emagent-org--block-escape-regexp line))
       (concat "," line)
     line))
 
@@ -114,7 +160,7 @@ REGEXP must match nonempty text."
   "Convert bold and links in TEXT, which has no code spans."
   (when (string-search "**" text)
     (setq text (emagent-org--replace-inline
-                "\\*\\*\\([^*\n]+?\\)\\*\\*" "*\\1*" text)))
+                emagent-org--bold-regexp "*\\1*" text)))
   (if (not (string-search "](" text))
       text
     (if (string-search "](/" text)
@@ -148,14 +194,14 @@ Return the Org text for LINE, without a newline."
         (concat (make-string indent ?\s) "#+begin_src"
                 (if (string-empty-p lang) "" (concat " " lang)))))
      ;; A Markdown heading becomes an Org heading below the turn.
-     ((string-match "\\`\\(#\\{1,6\\}\\)[ \t]+\\(.*?\\)[ \t#]*\\'" line)
+     ((string-match emagent-org--heading-regexp line)
       (concat (make-string (+ (emagent-org-converter-level converter)
                               (1- (length (match-string 1 line))))
                            ?*)
               " " (emagent-org--inline (match-string 2 line))))
      ;; Lines that Org would read as structure are escaped.
      ;; Org also reads indented keywords and drawers, so allow indentation.
-     ((string-match-p "\\`\\(\\*+ \\|[ \t]*#\\+\\|[ \t]*:[A-Za-z_]+:[ \t]*\\'\\)" line)
+     ((string-match-p emagent-org--org-structure-regexp line)
       (concat "," (emagent-org--inline line)))
      ;; A Markdown list item "* x" at column 0 is a heading in Org.
      ;; It was handled above; indented ones are fine.

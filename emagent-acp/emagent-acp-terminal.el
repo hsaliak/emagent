@@ -271,20 +271,29 @@ Call it when no view shows SESSION any more."
              emagent-acp-terminal--table)
     (dolist (id ids) (remhash id emagent-acp-terminal--table))))
 
+(defconst emagent-acp-terminal--escape-sequence-regexp
+  (rx (or (seq "\e[" (* (in "0-9;?<=>!")) (in "@-~"))
+          (seq "\e]" (*? anychar) (or "\a" "\e\\"))
+          (seq "\e" (in " -/") (in "0-~"))
+          (seq "\e" (in "0-~"))))
+  "Regexp matching ANSI/VT terminal escape sequences.
+Covers CSI (`ESC ['), OSC (`ESC ]' terminated by BEL or ST),
+nF (`ESC' intermediate final), and two-byte escape sequences.")
+
+(defconst emagent-acp-terminal--control-char-regexp
+  (rx (any "\0-\b" "\v\f\r" "\016-\037" "\177"))
+  "Regexp matching C0 control characters (except TAB and LF) and DEL.")
+
 (defun emagent-acp-terminal-display-text (text)
   "Return TEXT with terminal control sequences neutralized for display.
 CSI and OSC sequences and other escapes are removed, carriage
 returns before a newline are dropped, and other C0 controls except
 tab and newline become visible as ^X."
   (let ((text (replace-regexp-in-string
-               (rx (or (seq "\e[" (* (in "0-9;?<=>!")) (in "@-~"))
-                       (seq "\e]" (*? anychar) (or "\a" "\e\\"))
-                       (seq "\e" (in " -/") (in "0-~"))
-                       (seq "\e" (in "0-~"))))
-               "" text t t)))
+               emagent-acp-terminal--escape-sequence-regexp "" text t t)))
     (setq text (replace-regexp-in-string "\r+\n" "\n" text t t))
     (replace-regexp-in-string
-     "[\0-\b\v\f\r\016-\037\177]"
+     emagent-acp-terminal--control-char-regexp
      (lambda (c) (format "^%c" (logxor (aref c 0) 64)))
      text t t)))
 

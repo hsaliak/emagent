@@ -358,12 +358,16 @@ The function is called with the ready connection.")
 
 ;;;; Small helpers
 
+(defconst emagent--control-chars-regexp
+  (rx (+ (any "\0-\037" "\177" "\u0080-\u009f")))
+  "Regexp matching runs of C0, DEL, or C1 control characters.")
+
 (defun emagent--one-line (text)
   "Return TEXT on one line, for headings.
 Newlines and every other control character, including the escape
 that starts a terminal sequence, become a space: agent text must not
 add a line, a heading or a control sequence."
-  (string-trim (replace-regexp-in-string "[\0-\037\177\u0080-\u009f]+" " " (or text ""))))
+  (string-trim (replace-regexp-in-string emagent--control-chars-regexp " " (or text ""))))
 
 (defcustom emagent-title-width 48
   "Maximum characters of a session title shown in the header line.
@@ -625,11 +629,24 @@ FORCE shows an incomplete line at once."
 
 ;;;; Bounded transcript
 
+(defconst emagent--org-block-boundary-regexp
+  (rx bol "#+" (group (or "begin" "end")) "_")
+  "Regexp matching the start of an Org `#+begin_' or `#+end_' block line.
+Group 1 is `begin' or `end'.")
+
+(defconst emagent--trim-boundary-regexp
+  (rx bol (or (seq (+ "*") " ")
+              eol
+              (seq "#+" (group (or "begin" "end")) "_")))
+  "Regexp matching candidate transcript trim boundaries and block markers.
+Matches an Org heading, a blank line, or an Org block boundary.
+Group 1 is non-nil (`begin' or `end') when matching a block boundary.")
+
 (defun emagent--in-block-p (position)
   "Return non-nil when POSITION is inside an Org block."
   (save-excursion
     (goto-char position)
-    (and (re-search-backward "^#\\+\\(begin\\|end\\)_" nil t)
+    (and (re-search-backward emagent--org-block-boundary-regexp nil t)
          (eq (downcase (char-after (+ (match-beginning 0) 2))) ?b))))
 
 (defun emagent--live-section-p (view key)
@@ -667,7 +684,7 @@ block.  The scan runs forward once and tracks the blocks it passes."
       (let ((in-block (emagent--in-block-p from)))
         (goto-char from)
         (while (and (not found) (< tries 60) (< (point) limit)
-                    (re-search-forward "^\\*+ \\|^$\\|^#\\+\\(begin\\|end\\)_" limit t))
+                    (re-search-forward emagent--trim-boundary-regexp limit t))
           (let ((beginning (match-beginning 0)))
             (cond
              ((match-beginning 1)
@@ -780,9 +797,13 @@ undo records, so the records of the input must move with it."
   "Insert TEXT at point with the transcript ROLE property."
   (insert (if role (propertize text 'emagent-role role) text)))
 
+(defconst emagent--terminal-control-regexp
+  (rx (any "\0-\b" "\v\f\r" "\016-\037" "\177"))
+  "Regexp matching C0 control characters (except TAB and LF) and DEL.")
+
 (defun emagent--clean (text)
   "Return TEXT with terminal control sequences neutralized."
-  (if (string-match-p "[\0-\b\v\f\r\016-\037\177]" text)
+  (if (string-match-p emagent--terminal-control-regexp text)
       (emagent-acp-terminal-display-text text)
     text))
 
@@ -839,6 +860,12 @@ The incomplete last line waits in the partial slot."
                                (emagent--view-role view) output)
             (insert output)))))))
 
+(defconst emagent--structure-lead-regexp
+  (rx bos (* (any " \t")) (any "`~#*:,|"))
+  "Regexp matching a partial line that may begin Markdown or Org structure.
+Matches optional leading horizontal whitespace followed by a fence,
+heading, keyword, drawer, or table prefix character.")
+
 (defun emagent--flush-partial (view force)
   "Show the incomplete line of VIEW after `emagent-flush-delay' of silence.
 FORCE shows it at once.  A line start that may be Org structure (a
@@ -848,7 +875,7 @@ fence, heading or drawer) waits for its line end."
                 (null (emagent--view-role view))
                 ;; Structure waits for its newline or the message end.
                 (and (emagent--view-line-start view)
-                     (string-match-p "\\`[ \t]*[`~#*:,|]" partial)))
+                     (string-match-p emagent--structure-lead-regexp partial)))
       (if (or force
               (>= (- (float-time) (emagent--view-last-text view))
                   emagent-flush-delay))
@@ -2740,6 +2767,11 @@ Else note REASON in the chat."
       (insert-file-contents file)
       (buffer-string))))
 
+(defconst emagent--binary-byte-regexp
+  (rx (any "\0-\10" "\16-\37" "\177"))
+  "Regexp matching non-whitespace control bytes used to detect binary files.
+Matches 0x00-0x08, 0x0E-0x1F, and 0x7F (excluding TAB, LF, VT, FF, CR).")
+
 (defun emagent--binary-file-p (file)
   "Check FILE for a binary coding or binary data in its first 8 KiB."
   (or (memq (assoc-default file auto-coding-alist #'string-match-p)
@@ -2748,7 +2780,7 @@ Else note REASON in the chat."
         (set-buffer-multibyte nil)
         (insert-file-contents-literally file nil 0 8192)
         (goto-char (point-min))
-        (re-search-forward "[\0-\10\16-\37\177]" nil t))))
+        (re-search-forward emagent--binary-byte-regexp nil t))))
 
 (defun emagent--attachment-block (connection item)
   "Return the ContentBlock for the attachment ITEM on CONNECTION.
