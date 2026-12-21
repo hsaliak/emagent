@@ -1600,6 +1600,217 @@ except the spinner, which never runs."
     (emagent-test-with-chat _chat
       (should (equal seen '(emagent-mode))))))
 
+(ert-deftest emagent-config-options-applied-on-new-session ()
+  "`:config-options' are applied sequentially on new sessions before prompting."
+  (let* ((emagent-agents
+          '(("fake" :command ("fake")
+                    :config-options (("model" . "m2")
+                                     ("fast" . nil)
+                                     ("mode" . "auto")))))
+         (emagent-history-file (make-temp-file "emagent-history"))
+         (emagent--history-loaded t)
+         (emagent-history nil)
+         (pair (emagent-test-rpc))
+         (rpc (car pair))
+         (wire (cdr pair))
+         (connection (emagent-acp-connect :rpc rpc :name "fake"
+                                          :permission-handler #'emagent--permission-handler))
+         view)
+    (unwind-protect
+        (progn
+          (emagent-test-feed rpc (list :jsonrpc "2.0" :id 0
+                                       :result (list :protocolVersion 1
+                                                     :agentCapabilities emagent-test--caps)))
+          (setq view (emagent--make-view connection temporary-file-directory))
+          (with-current-buffer (emagent--view-buffer view)
+            (setq emagent--pending-prompt (list "hi" t)))
+          (emagent--new-session view)
+          (let ((new-id (plist-get (emagent-test-wire-last wire) :id)))
+            (emagent-test-feed
+             rpc
+             (list :jsonrpc "2.0" :id new-id
+                   :result
+                   (list :sessionId "s1"
+                         :configOptions
+                         (vector
+                          (list :id "model" :name "Model" :type "select"
+                                :currentValue "m1"
+                                :options (vector (list :value "m1" :name "M1")
+                                                 (list :value "m2" :name "M2")))
+                          (list :id "fast" :name "Fast" :type "boolean"
+                                :currentValue t)
+                          (list :id "mode" :name "Mode" :type "select"
+                                :currentValue "auto"
+                                :options (vector (list :value "ask" :name "Ask")
+                                                 (list :value "auto" :name "Auto"))))))))
+          ;; First option: model -> m2; pending prompt waits.
+          (let ((req (emagent-test-wire-last wire)))
+            (with-current-buffer (emagent--view-buffer view)
+              (emagent--set-input view "second prompt")
+              (should-error (emagent-send) :type 'user-error)
+              (should (equal (emagent--input view) "second prompt"))
+              (should (equal emagent--pending-prompt '("hi" t))))
+            (should (equal req (emagent-test-wire-last wire)))
+            (should (equal (plist-get req :method) "session/set_config_option"))
+            (should (equal (plist-get (plist-get req :params) :configId) "model"))
+            (should (equal (plist-get (plist-get req :params) :value) "m2"))
+            (emagent-test-feed rpc (list :jsonrpc "2.0" :id (plist-get req :id)
+                                         :result (list :configOptions
+                                                       (vector
+                                                        (list :id "model" :name "Model" :type "select"
+                                                              :currentValue "m2"
+                                                              :options (vector (list :value "m1" :name "M1")
+                                                                               (list :value "m2" :name "M2")))
+                                                        (list :id "fast" :name "Fast" :type "boolean"
+                                                              :currentValue t)
+                                                        (list :id "mode" :name "Mode" :type "select"
+                                                              :currentValue "auto"
+                                                              :options (vector (list :value "ask" :name "Ask")
+                                                                               (list :value "auto" :name "Auto"))))))))
+          ;; Second option: fast -> :false (boolean).
+          (let ((req (emagent-test-wire-last wire)))
+            (should-error (emagent-send-text view "still too early") :type 'user-error)
+            (should (equal req (emagent-test-wire-last wire)))
+            (should (equal (plist-get req :method) "session/set_config_option"))
+            (should (equal (plist-get (plist-get req :params) :configId) "fast"))
+            (should (equal (plist-get (plist-get req :params) :type) "boolean"))
+            (should (eq (plist-get (plist-get req :params) :value) :false))
+            (emagent-test-feed rpc (list :jsonrpc "2.0" :id (plist-get req :id)
+                                         :result (list))))
+          ;; Third option ("mode") was already "auto", so pending prompt goes next.
+          (let ((req (emagent-test-wire-last wire)))
+            (should (equal (plist-get req :method) "session/prompt"))
+            (should (equal (emagent-acp-json-get req :params :prompt)
+                           [(:type "text" :text "hi")]))))
+      (when (and view (buffer-live-p (emagent--view-buffer view)))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (kill-buffer (emagent--view-buffer view))))
+      (delete-file emagent-history-file))))
+
+(ert-deftest emagent-config-options-skip-unknown-and-errors ()
+  "Unknown, invalid, or failing `:config-options' are noted and do not block."
+  (let* ((emagent-agents
+          '(("fake" :command ("fake")
+                    :config-options (("missing" . "x")
+                                     ("model" . "bad")
+                                     ("fast" . "false")
+                                     ("fast" . 0)
+                                     ("fast" . t)))))
+         (emagent-history-file (make-temp-file "emagent-history"))
+         (emagent--history-loaded t)
+         (emagent-history nil)
+         (pair (emagent-test-rpc))
+         (rpc (car pair))
+         (wire (cdr pair))
+         (connection (emagent-acp-connect :rpc rpc :name "fake"
+                                          :permission-handler #'emagent--permission-handler))
+         (called nil)
+         view)
+    (unwind-protect
+        (progn
+          (emagent-test-feed rpc (list :jsonrpc "2.0" :id 0
+                                       :result (list :protocolVersion 1
+                                                     :agentCapabilities emagent-test--caps)))
+          (setq view (emagent--make-view connection temporary-file-directory))
+          (with-current-buffer (emagent--view-buffer view)
+            (setq emagent--on-session (lambda (_v) (setq called t))))
+          (emagent--new-session view)
+          (let ((new-id (plist-get (emagent-test-wire-last wire) :id)))
+            (emagent-test-feed
+             rpc
+             (list :jsonrpc "2.0" :id new-id
+                   :result
+                   (list :sessionId "s1"
+                         :configOptions
+                         (vector
+                          (list :id "model" :name "Model" :type "select"
+                                :currentValue "m1"
+                                :options (vector (list :value "m1" :name "M1")))
+                          (list :id "fast" :name "Fast" :type "boolean"
+                                :currentValue :false))))))
+          ;; Only "fast" is sent; answer with an RPC error.
+          (let ((req (emagent-test-wire-last wire)))
+            (should (equal (plist-get req :method) "session/set_config_option"))
+            (should (equal (plist-get (plist-get req :params) :configId) "fast"))
+            (emagent-test-feed rpc (list :jsonrpc "2.0" :id (plist-get req :id)
+                                         :error (list :code -32602 :message "nope"))))
+          (should called)
+          (emagent--render view t)
+          (let ((text (with-current-buffer (emagent--view-buffer view) (buffer-string))))
+            (should (string-search "Config option not advertised: missing" text))
+            (should (string-search "Invalid value for model: \"bad\"" text))
+            (should (string-search "Invalid value for fast: \"false\"" text))
+            (should (string-search "Invalid value for fast: 0" text))
+            (should (string-search "Config option fast failed: nope (-32602)" text))))
+      (when (and view (buffer-live-p (emagent--view-buffer view)))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (kill-buffer (emagent--view-buffer view))))
+      (delete-file emagent-history-file))))
+
+(ert-deftest emagent-config-options-gate-all-views-of-only-the-starting-session ()
+  "Setup blocks every view of its session, without blocking other sessions."
+  (emagent-test-with-chat chat
+    (let* ((emagent-agents '(("fake" :command ("fake")
+                                    :config-options (("fast" . t)))))
+           (connection (emagent-test-chat-connection chat))
+           (wire (emagent-test-chat-wire chat))
+           (view (emagent--make-view connection temporary-file-directory))
+           (other-view (emagent--make-view connection temporary-file-directory)))
+      (unwind-protect
+          (progn
+            (emagent--new-session view)
+            (emagent-test--reply
+             chat '(:sessionId "s2" :configOptions
+                    [(:id "fast" :name "Fast" :type "boolean" :currentValue :false)]))
+            (let ((request (emagent-test-wire-last wire)))
+              (emagent--attach other-view (emagent--view-session view))
+              (should-error (emagent-send-text other-view "too early") :type 'user-error)
+              (should (equal request (emagent-test-wire-last wire)))
+              (emagent-send-text (emagent-test-chat-view chat) "independent" t)
+              (should (equal (emagent-acp-json-get (emagent-test-wire-last wire)
+                                                  :params :sessionId)
+                             "s1"))
+              ;; An RPC error also releases the gate, as defaults are best effort.
+              (emagent-test-feed
+               (emagent-acp-connection-rpc connection)
+               (list :jsonrpc "2.0" :id (plist-get request :id)
+                     :error '(:code -32602 :message "unavailable")))
+              (emagent-send-text other-view "ready" t)
+              (should (equal (emagent-acp-json-get (emagent-test-wire-last wire)
+                                                  :params :prompt)
+                             [(:type "text" :text "ready")]))))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (kill-buffer (emagent--view-buffer other-view))
+          (kill-buffer (emagent--view-buffer view)))))))
+
+(ert-deftest emagent-status-shows-config-option-ids-and-values ()
+  "`emagent-status' lists raw option ids, current values, and choices."
+  (emagent-test-with-chat chat
+    (let ((session (emagent-test-chat-session chat)))
+      (setf (emagent-acp-session-config-options session)
+            (vector
+             (list :id "thought_level" :name "Thinking Level" :type "select"
+                   :currentValue "low"
+                   :options (vector (list :value "low" :name "Low")
+                                    (list :value "high" :name "High")))
+             (list :id "fast" :name "Fast mode" :type "boolean"
+                   :currentValue :false))))
+    (save-window-excursion
+      (let ((status (with-current-buffer (emagent--view-buffer (emagent-test-chat-view chat))
+                      (window-buffer (emagent-status)))))
+        (unwind-protect
+            (with-current-buffer status
+              (let ((text (buffer-string)))
+                (should (string-search "Option:       Thinking Level = Low" text))
+                (should (string-search
+                         "id: \"thought_level\", current: \"low\", values: \"low\", \"high\""
+                         text))
+                (should (string-search "Option:       Fast mode = off" text))
+                (should (string-search
+                         "id: \"fast\", current: nil, values: t, nil"
+                         text))))
+          (kill-buffer status))))))
+
 (provide 'emagent-test)
 
 ;;; emagent-test.el ends here

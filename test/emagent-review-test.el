@@ -785,6 +785,46 @@ calling `:on-session'.  Insert TEXT as the instruction first.  Return
 
 ;;;; Refine
 
+(ert-deftest emagent-refine-close-during-config-releases-job ()
+  "Closing a refine chat during setup releases its job before any reply."
+  (emagent-test-with-chat chat
+    (with-temp-buffer
+      (insert "original")
+      (let* ((emagent-agents '(("fake" :command ("fake")
+                                      :config-options (("fast" . t)))))
+             (wire (emagent-test-chat-wire chat))
+             (job (emagent-refine--job-make
+                   :buffer (current-buffer) :start (copy-marker (point-min))
+                   :end (copy-marker (point-max)) :original "original")))
+        (unwind-protect
+            (progn
+              (emagent-refine--track job)
+              (emagent-refine--run (emagent-test-chat-connection chat)
+                                   temporary-file-directory (lambda (_) "rewrite") job)
+              (emagent-test--reply
+               chat '(:sessionId "r1" :configOptions
+                      [(:id "fast" :name "Fast" :type "boolean" :currentValue :false)]))
+              (let ((request (emagent-test-wire-last wire)))
+                (should (equal (plist-get request :method) "session/set_config_option"))
+                (kill-buffer (emagent--view-buffer (emagent-refine--job-view job)))
+                (should-not emagent-refine--jobs)
+                (should-not (emagent-refine--job-overlay job))
+                (should-not (marker-buffer (emagent-refine--job-start job)))
+                (should-not (marker-buffer (emagent-refine--job-end job)))
+                (should-not (emagent-refine--mode-line-string))
+                ;; A late success must not restart the cancelled job.
+                (let ((before (length (emagent-test-wire-lines wire))))
+                  (emagent-test-feed
+                   (emagent-acp-connection-rpc (emagent-test-chat-connection chat))
+                   (list :jsonrpc "2.0" :id (plist-get request :id)
+                         :result '(:configOptions [])))
+                  (should (= before (length (emagent-test-wire-lines wire)))))
+                (should (equal (buffer-string) "original"))))
+          (when-let* ((view (emagent-refine--job-view job)))
+            (when (buffer-live-p (emagent--view-buffer view))
+              (kill-buffer (emagent--view-buffer view))))
+          (emagent-refine--release job))))))
+
 (ert-deftest emagent-refine-placement-from-capabilities ()
   "Override, append or preamble, from the advertised capabilities only."
   (let ((connection (emagent-acp-connection--make)))

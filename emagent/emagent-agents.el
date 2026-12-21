@@ -34,21 +34,30 @@ strings, and optionally `:environment', either a list of
 function of no arguments that returns that list.  The function is
 called each time the agent starts, so a value that Emacs has to
 read on demand, such as an API key in `auth-source', need not be
-stored here.  `:resume-command', a command list, opens a session in
-the agent's own terminal with the session id appended, and
-`:open-sessions-file' names a JSON file of objects with `session_id'
-and `pid' fields listing sessions the agent's terminal processes have
-open.  Only `emagent-herdr-mode' reads these two keys; the core of
-emagent ignores them.  `:echoes-prompt', when non-nil, says the agent
-echoes a prompt back as a `user_message_chunk' without a `messageId';
-the chat hides that echo while the prompt runs."
+stored here.  `:config-options' is an alist of (CONFIG-ID . VALUE)
+pairs applied in order to each new session via
+`session/set_config_option', where CONFIG-ID is the option id
+string and VALUE is a string for `select' options or a boolean
+\(t or nil) for `boolean' options.  `:resume-command', a
+command list, opens a session in the agent's own terminal with
+the session id appended, and `:open-sessions-file' names a JSON
+file of objects with `session_id' and `pid' fields listing
+sessions the agent's terminal processes have open.  Only
+`emagent-herdr-mode' reads these two keys; the core of emagent
+ignores them.  `:echoes-prompt', when non-nil, says the agent
+echoes a prompt back as a `user_message_chunk' without a
+`messageId'; the chat hides that echo while the prompt runs."
   :type '(alist :key-type (string :tag "Name")
                 :value-type (plist :options ((:command (repeat string))
+                                             (:config-options
+                                              (alist :key-type (string :tag "Option ID")
+                                                     :value-type (choice (string :tag "Value")
+                                                                         (boolean :tag "Toggle"))))
                                              (:resume-command (repeat string))
                                              (:open-sessions-file string)
                                              (:echoes-prompt boolean)
                                              (:environment (choice (repeat string)
-                                                                  function)))))
+                                                                   function)))))
   :group 'emagent)
 
 (defcustom emagent-default-agent nil

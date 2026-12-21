@@ -345,6 +345,26 @@ Return non-nil when the text was replaced."
 
 ;;;; Commands
 
+(defun emagent-refine--send (job session text fail)
+  "Send TEXT as the prompt of SESSION for refine JOB.
+FAIL is called with a description and the error when the turn fails."
+  (emagent-acp-prompt
+   session (list (emagent-acp-text-block text))
+   :on-done
+   (lambda (session reason)
+     (setf (emagent-refine--job-output job)
+           (emagent-refine--match-newline (emagent-refine--job-original job)
+                                          (emagent-refine--output session)))
+     (emagent-acp-session-close session)
+     (if (equal reason "end_turn")
+         (run-at-time 0 nil #'emagent-refine--done job)
+       (emagent-refine--note job (format "Stopped: %s." reason))
+       (emagent-refine--release job)
+       (message "Refine stopped: %s" reason)))
+   :on-error (lambda (session err)
+               (emagent-acp-session-close session)
+               (funcall fail "failed" err))))
+
 (defun emagent-refine--run (connection directory prompt-function job)
   "Refine JOB in a new session on CONNECTION in DIRECTORY.
 PROMPT-FUNCTION returns the prompt text for the placement."
@@ -362,29 +382,17 @@ PROMPT-FUNCTION returns the prompt text for the placement."
              ;; A chat view of the session: what the agent did stays readable.
              (let ((view (emagent--make-view connection directory
                                              (emagent-refine--chat-name job))))
-               (emagent--attach view session)
                (setf (emagent-refine--job-view job) view)
                (with-current-buffer (emagent-refine--job-buffer job)
                  (setq emagent-refine--last-view view))
                (when emagent-refine-display-chat
-                 (display-buffer (emagent--view-buffer view))))
-             (emagent-acp-prompt
-              session (list (emagent-acp-text-block (funcall prompt-function placement)))
-              :on-done
-              (lambda (session reason)
-                (setf (emagent-refine--job-output job)
-                      (emagent-refine--match-newline (emagent-refine--job-original job)
-                                                     (emagent-refine--output session)))
-                (emagent-acp-session-close session)
-                (unless (equal reason "end_turn")
-                  (emagent-refine--note job (format "Stopped: %s." reason)))
-                (if (equal reason "end_turn")
-                    (run-at-time 0 nil #'emagent-refine--done job)
-                  (emagent-refine--release job)
-                  (message "Refine stopped: %s" reason)))
-              :on-error (lambda (session err)
-                          (emagent-acp-session-close session)
-                          (funcall fail "failed" err))))
+                 (display-buffer (emagent--view-buffer view)))
+               (emagent--setup-session
+                view session
+                (lambda () (emagent-refine--send job session
+                                                 (funcall prompt-function placement)
+                                                 fail))
+                (lambda () (emagent-refine--release job)))))
            :on-error (lambda (err) (funcall fail "session failed" err))
            (emagent-refine--session-options placement))))
 
