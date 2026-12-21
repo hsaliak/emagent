@@ -181,7 +181,7 @@ Type after the =❯= prompt at the end of the buffer.  Press =RET= or
 =M-p= and =M-n= in the prompt area replace it with earlier and later
 prompts.  When the prompt area is empty, =C-c C-c= sends the active
 region, or reads a prompt in the minibuffer.  Use =M-r= in the prompt
-area or =C-c C-h= to search prompt history.  Prompts are saved across
+area to search prompt history.  Prompts are saved across
 Emacs sessions in ~emagent-history-file~.  ~emagent-history-length~
 sets how many are kept.
 
@@ -198,7 +198,7 @@ files as file links so the agent can open them.  Text files include
 their contents when the agent supports embedded context.
 =M-x emagent-attach-region=
 attaches the selected text from any buffer.
-=C-c C-p= (=M-x emagent-paste-image=) attaches the image on the clipboard.
+=M-x emagent-paste-image= (also =P= in the chat menu) attaches the image on the clipboard.
 It reads the clipboard with =wl-paste= on Wayland, with =xclip= on X11,
 or from a graphical Emacs, and saves the image in
 ~emagent-image-directory~.  In a graphical Emacs, =M-x yank-media= pastes
@@ -220,7 +220,7 @@ to complete a file name relative to the session directory.  In either
 case, press =C-M-i= (=M-TAB= in stock Emacs), or run
 =M-x completion-at-point= if your setup intercepts the key.  To pick
 and send an agent command from the minibuffer, use =C-u C-c C-c= or
-choose =Agent command…= in the chat menu (=C-c C-g=).
+choose =Agent command…= in the chat menu (=C-c C-q=).
 
 emagent uses Emacs's standard completion interfaces.  In the prompt,
 it supplies candidates through ~completion-at-point-functions~, so
@@ -252,7 +252,7 @@ As the reply streams:
 =C-c C-z= unfolds all tool calls if any are folded, or folds them all
 if they are already open.  =C-c C-o= opens the link at point using Org.
 =C-c C-y= copies the latest answer, as Markdown, to
-the kill ring.  =C-c C-n= sends the latest prompt again.  Older turns
+the kill ring.  =r= in the chat menu (=M-x emagent-resend-last=) sends the latest prompt again.  Older turns
 may leave the chat buffer as it reaches ~emagent-transcript-max-size~.
 Use =C-c C-e= to export the whole conversation to Org.
 
@@ -306,7 +306,7 @@ roots.
 
 =C-c C-d= shows the Git diff of the session directory in =diff-mode=,
 with =emagent-diff-mode= on.  Write comments between the lines, then
-type =C-c C-c= to send the whole diff, or =C-c C-h= to send only the
+type =C-c C-c= to send the whole diff, or =C-c C-o= to send only the
 hunk at point.  Prefix either key with =C-u= to choose a different
 chat (for example, to hand a diff off to another agent for review).
 The diff includes new files, and the real Git index stays unchanged.
@@ -439,13 +439,14 @@ always, =r= rejects, and =R= rejects always (when the agent offers the
 choice).  On a tool call, =RET= visits the file of its location (it
 asks first outside the session roots), =d= shows its diff, and =s= shows
 all of a truncated output.  In the transcript, =n= and =p= move
-between turns and =?= opens the chat menu.  =C-c C-g= opens it from
+between turns and =?= opens the chat menu.  =C-c C-q= opens it from
 anywhere in the chat.  It includes commands for the prompt, session
 settings, permissions, and review.
 
 =emagent-mode-line-mode= shows how many chats are waiting for a
 permission answer (=ask=), running (=run=), or have finished a turn
-out of sight (=new=).  =C-c C-u= jumps to a chat that needs attention.
+out of sight (=new=).  =M-x emagent-next-active= (=u= in the chat
+menu) jumps to a chat that needs attention.
 
 Killing the last chat buffer of a session closes the session.  Closing
 the last session of an agent process stops the process.

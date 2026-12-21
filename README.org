@@ -168,13 +168,13 @@ roots.
 | ~M-x emagent~ | Show the chat of the project, or start one. ~C-u~ asks for the agent and the directory and starts a new chat; ~C-u C-u~ also starts a new agent process. |
 | ~C-x p a~ | Show the chat of the current project. It needs ~emagent-project-mode~. In ~C-x p p~, choose a project and press ~a~ for its chat. ~C-u~ starts another chat, for example with a second agent. See the tutorial on [[file:TUTORIAL.org][projects]] and [[file:TUTORIAL.org][several chats in one project]]. |
 | ~M-x emagent-list-sessions~ | A status buffer of every live session, grouped by project: state, permissions, tool calls, changed files. |
-| ~C-c C-g~ in a chat, or ~?~ in the transcript | Open the chat menu. |
+| ~C-c C-q~ in a chat, or ~?~ in the transcript | Open the chat menu. |
 | ~M-x emagent-refine~ | Rewrite the region, or the buffer. ~C-/~ (undo) reverts it. |
 | ~M-x emagent-region~ | Chat briefly about the region. |
 | ~M-x emagent-attach-region~ | Attach the region to the next prompt of a chat. |
 | ~M-x emagent-attach-file~ | Attach a file to the next prompt of a chat. |
 | ~M-x emagent-send-buffer~ | Send the current buffer, or its narrowed portion, as a prompt to a chat. |
-| ~M-x emagent-handoff~ | Hand the conversation to an idle chat in any directory or a new session in the current directory. Review both directories and write your instruction in the Org buffer, then press ~C-c C-c~. It is also ~h~ in the chat menu (~C-c C-g~). |
+| ~M-x emagent-handoff~ | Hand the conversation to an idle chat in any directory or a new session in the current directory. Review both directories and write your instruction in the Org buffer, then press ~C-c C-c~. It is also ~h~ in the chat menu (~C-c C-q~). |
 
 Keys in the chat buffer:
 
@@ -183,18 +183,18 @@ Keys in the chat buffer:
 | ~RET~ or ~C-c C-c~ | Send the prompt at the end of the buffer. |
 | ~C-j~, ~S-RET~ | Add a line to the prompt. |
 | ~M-p~, ~M-n~ | Earlier and later prompts, in the prompt area. |
-| ~M-r~ (in the prompt), ~C-c C-h~ | Pick a prompt from the history. |
-| ~C-c C-u~ | Go to a chat that asks or has new output. |
+| ~M-r~ (in the prompt) | Pick a prompt from the history. |
+| ~u~ in the chat menu (~M-x emagent-next-active~) | Go to a chat that asks or has new output. |
 | ~C-u C-c C-c~ | Send one of the agent's commands. |
 | ~C-c C-k~ | Cancel the turn. |
-| ~C-c C-d~ | Show the Git diff in ~diff-mode~. There, ~C-c C-c~ sends it with your comments, and ~C-c C-h~ sends one hunk (prefix with ~C-u~ to send to another chat). |
+| ~C-c C-d~ | Show the Git diff in ~diff-mode~. There, ~C-c C-c~ sends it with your comments, and ~C-c C-o~ sends one hunk (prefix with ~C-u~ to send to another chat). |
 | ~C-c C-v~ | Review the latest turn; ~C-c C-c~ sends your feedback (~C-u C-c C-c~ hands it off to another chat). |
 | ~C-c C-w~ | Show the diff, the latest turn and ~vc-dir~ in side windows. |
 | ~C-c C-e~ | Export the conversation to Org. |
 | ~C-c C-a~ | Attach a file. |
-| ~C-c C-p~ | Attach the clipboard image (needs ~wl-paste~, ~xclip~ or a graphical Emacs). |
+| ~P~ in the chat menu (~M-x emagent-paste-image~) | Attach the clipboard image (needs ~wl-paste~, ~xclip~ or a graphical Emacs). |
 | ~C-c C-y~ | Copy the latest response, as Markdown. |
-| ~C-c C-n~ | Send the latest prompt again. |
+| ~r~ in the chat menu (~M-x emagent-resend-last~) | Send the latest prompt again. |
 | ~C-c C-m~ | Change a config option, such as the model or the mode. |
 | ~C-c C-t~ | Set the permission policy: ask, allow or reject. |
 | ~C-c C-r~ | Answer a permission request. |

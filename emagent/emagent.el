@@ -1942,9 +1942,7 @@ location; elsewhere it does what Org does."
   "C-c C-r" #'emagent-answer-permission
   "C-c C-i" #'emagent-status
   "C-c C-y" #'emagent-yank-last-response
-  "C-c C-n" #'emagent-resend-last
   "C-c C-a" #'emagent-attach-file
-  "C-c C-p" #'emagent-paste-image
   "<remap> <yank>" #'emagent-yank
   "<xterm-paste>" #'emagent-xterm-paste
   "C-c C-m" #'emagent-config
@@ -1953,11 +1951,9 @@ location; elsewhere it does what Org does."
   "C-c C-w" #'emagent-show-side-panes
   "C-c C-e" #'emagent-export-org
   "C-c C-z" #'emagent-toggle-tool-calls
-  "C-c C-g" #'emagent-menu
+  "C-c C-q" #'emagent-menu
   "S-<return>" (emagent--bind-when #'emagent--in-input-p #'newline)
   "C-j" (emagent--bind-when #'emagent--in-input-p #'newline)
-  "C-c C-u" #'emagent-next-active
-  "C-c C-h" #'emagent-search-history
   "M-r" (emagent--bind-when #'emagent--in-input-p #'emagent-search-history)
   "M-p" #'emagent-previous-prompt
   "M-n" #'emagent-next-prompt

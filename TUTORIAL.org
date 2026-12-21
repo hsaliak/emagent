@@ -196,7 +196,8 @@ agent. To reach the others, use one of these:
   finished. Move with ~n~ and ~p~, and press ~RET~ to open a chat. ~c~
   cancels a chat’s current turn, and ~q~ closes the list. This is the
   best overview when several agents work at once.
-- *The next chat that needs you.* In any chat, ~C-c C-u~ jumps to a
+- *The next chat that needs you.* In any chat, ~C-c C-q u~
+  (~M-x emagent-next-active~) jumps to a
   chat that’s waiting for a permission answer, or else one that has new
   output you haven’t seen. Press it again to move to the next one. You
   can keep working in one chat and hop over only when another needs
@@ -215,7 +216,7 @@ other without copying and pasting:
 
 - *Hand off a diff.* In the first chat, press ~C-c C-d~ to open the Git
   diff of the changes. Add any inline comments you want, then press
-  ~C-u C-c C-c~ (or ~C-u C-c C-h~ for just the hunk at point) and
+  ~C-u C-c C-c~ (or ~C-u C-c C-o~ for just the hunk at point) and
   choose the second chat.
 - *Hand off the latest turn.* Press ~C-c C-v~ to open the latest turn
   as Org, write your notes inline, and press ~C-u C-c C-c~ to send it
@@ -237,7 +238,7 @@ continue. To work in a different directory, open a chat there first.
 Run ~M-x emagent-handoff~ in the source chat. Choose a destination,
 edit the briefing and press ~C-c C-c~ to send it.
 
-1. To start the same command from the chat menu, press ~C-c C-g~ and
+1. To start the same command from the chat menu, press ~C-c C-q~ and
    then ~h~. If you bound ~emagent-command-map~, you can use ~C-c a h~.
 2. Choose any idle chat. The picker shows each directory and lists
    chats in the source directory first. Choosing “(new session)”
@@ -290,6 +291,6 @@ Keys are not options. Change the keys inside a chat buffer with
 ~keymap-set~ on ~emagent-mode-map~, as in the second example. The
 [[file:docs/emagent.org][user manual]] lists every key and option.
 
-In a chat, ~C-c C-g~ opens the menu. The
+In a chat, ~C-c C-q~ opens the menu. The
 [[file:docs/emagent.org][user manual]] covers reviewing diffs, refining selected
 text, managing sessions, and customizing emagent.
