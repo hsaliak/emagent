@@ -1,0 +1,239 @@
+#+title: emagent keybindings
+
+A quick reference for every keybinding in ~emagent~.  Keys are shown in
+Emacs notation alongside their command names.  For full descriptions of
+commands and options, see the [[file:emagent.org][user manual]].
+
+* Global and project
+
+~emagent-command-map~ has no default global binding.  Bind it to a
+prefix of your choice, for example ~C-c a~:
+
+#+begin_src emacs-lisp
+(keymap-global-set "C-c a" emagent-command-map)
+#+end_src
+
+** Command prefix (~emagent-command-map~)
+
+| Key | Command | Action |
+|---+---+---|
+| ~a~ | ~emagent~ | Open or return to the project chat (~C-u~ picks agent and directory; ~C-u C-u~ starts a new process). |
+| ~p~ | ~emagent-project~ | Open or return to the current project chat. |
+| ~l~ | ~emagent-list-sessions~ | Open the live sessions overview (~*emagent sessions*~). |
+| ~r~ | ~emagent-refine~ | Rewrite the active region or buffer with an agent. |
+| ~c~ | ~emagent-region~ | Chat briefly about the active region. |
+| ~SPC~ | ~emagent-attach-region~ | Attach the active region to the next prompt of a chat. |
+| ~B~ | ~emagent-attach-buffer~ | Attach the active region or whole buffer to the next prompt. |
+| ~f~ | ~emagent-attach-file~ | Attach a file to the next prompt of a chat. |
+| ~b~ | ~emagent-send-buffer~ | Send the current buffer (or narrowed portion) as a prompt. |
+| ~d~ | ~emagent-diff-review~ | Open the Git diff in ~diff-mode~ for inline review. |
+| ~w~ | ~emagent-show-side-panes~ | Show diff, latest turn, and ~vc-dir~ in side windows. |
+| ~h~ | ~emagent-handoff~ | Hand the conversation over to another chat or new session. |
+
+** Project integration (~emagent-project-mode~)
+
+Enable ~(emagent-project-mode 1)~ to add emagent to ~project-prefix-map~
+and ~project-switch-commands~ ("Agent"):
+
+| Key | Command | Action |
+|---+---+---|
+| ~C-x p a~ | ~emagent-project~ | Open or return to the current project chat (also ~a~ in ~C-x p p~). |
+
+* Chat buffer (~emagent-mode-map~)
+
+~emagent-mode~ derives from ~org-mode~, so standard Org keys (~TAB~ to
+fold headings, ~C-s~ to search, ~C-c C-o~ to open links, ~C-M-i~ for
+completion, ~M-x imenu~ to jump to turns) work as usual.  Rebind chat
+keys with ~keymap-set~ on ~emagent-mode-map~.
+
+| Key | Command | Action |
+|---+---+---|
+| ~C-c C-c~ | ~emagent-send~ | Send the prompt (~C-u~ picks an agent command; empty prompt sends region or reads from minibuffer). |
+| ~RET~ | ~emagent-return~ | Send prompt in the input area (when ~emagent-send-on-return~ is non-nil), visit location on a tool call, or Org ~RET~ elsewhere. |
+| ~C-c C-k~ | ~emagent-cancel~ | Cancel the active turn. |
+| ~C-c =~ | ~emagent-menu~ | Open the chat transient menu. |
+| ~C-c C-s~ | ~emagent-switch-session~ | Switch session (~C-u~ toggles replacing vs. keeping the current buffer). |
+| ~C-c C-t~ | ~emagent-set-permission-policy~ | Set permission policy (~ask~, ~allow~, or ~reject~). |
+| ~C-c C-r~ | ~emagent-answer-permission~ | Answer an open permission request from the minibuffer. |
+| ~C-c C-i~ | ~emagent-status~ | Show session status, connection lifecycle, traffic log, and stderr. |
+| ~C-c C-y~ | ~emagent-yank-last-response~ | Copy the latest agent response as Markdown. |
+| ~C-c C-a~ | ~emagent-attach-file~ | Attach a file to the next prompt. |
+| ~C-c C-m~ | ~emagent-config~ | Change a session config option (such as model or mode). |
+| ~C-c C-d~ | ~emagent-diff-review~ | Show the Git diff in ~diff-mode~ for inline review. |
+| ~C-c C-v~ | ~emagent-transcript-review~ | Review the latest turn for inline feedback. |
+| ~C-c C-w~ | ~emagent-show-side-panes~ | Show diff, latest turn, and ~vc-dir~ in side windows. |
+| ~C-c C-e~ | ~emagent-export-org~ | Export the conversation to an editable Org buffer. |
+| ~C-c C-z~ | ~emagent-toggle-tool-calls~ | Toggle folding for all tool calls. |
+| ~M-p~ | ~emagent-previous-prompt~ | Earlier prompt from history in the input area (Org ~M-p~ elsewhere). |
+| ~M-n~ | ~emagent-next-prompt~ | Later prompt from history in the input area (Org ~M-n~ elsewhere). |
+| ~<remap> <yank>~ (~C-y~) | ~emagent-yank~ | Yank text, or attach as a file when pasting above ~emagent-paste-file-threshold~ in the prompt. |
+| ~<xterm-paste>~ | ~emagent-xterm-paste~ | Handle terminal bracketed paste, attaching as a file above ~emagent-paste-file-threshold~. |
+
+* Context-sensitive chat keys
+
+These keys in ~emagent-mode-map~ are active only when point is in the
+matching section of the chat buffer.
+
+** Prompt area
+
+| Key | Command | Action |
+|---+---+---|
+| ~S-<return>~ | ~newline~ | Insert a newline in the prompt. |
+| ~C-j~ | ~newline~ | Insert a newline in the prompt. |
+| ~M-r~ | ~emagent-search-history~ | Search and pick a prompt from history. |
+
+** Read-only transcript
+
+| Key | Command | Action |
+|---+---+---|
+| ~n~ | ~emagent-next-turn~ | Jump to the next turn heading. |
+| ~p~ | ~emagent-previous-turn~ | Jump to the previous turn heading. |
+
+** Open permission request
+
+| Key | Command | Action |
+|---+---+---|
+| ~a~ | ~emagent-permission-allow~ | Allow this permission request once. |
+| ~A~ | ~emagent-permission-allow-always~ | Allow this permission request always. |
+| ~r~ | ~emagent-permission-reject~ | Reject this permission request once. |
+| ~R~ | ~emagent-permission-reject-always~ | Reject this permission request always. |
+
+** Tool call
+
+| Key | Command | Action |
+|---+---+---|
+| ~d~ | ~emagent-tool-diff~ | Show the diff of the tool call at point. |
+| ~s~ | ~emagent-tool-toggle-output~ | Toggle showing full output of the tool call at point. |
+| ~RET~ | ~emagent-return~ | Visit the file location of the tool call (via ~emagent-visit-location~). |
+
+* Chat transient menu (~emagent-menu~, ~C-c =~)
+
+Entries marked conditional appear only when the connected agent or
+current session supports them.
+
+** Prompt
+
+| Key | Command | Action |
+|---+---+---|
+| ~s~ | ~emagent-send~ | Send the prompt. |
+| ~c~ | ~emagent-send-command~ | Send an agent command (when advertised). |
+| ~k~ | ~emagent-cancel~ | Cancel the active turn. |
+| ~r~ | ~emagent-resend-last~ | Send the latest prompt again. |
+| ~H~ | ~emagent-search-history~ | Search prompt history. |
+| ~y~ | ~emagent-yank-last-response~ | Copy the last response as Markdown. |
+
+** Attachments
+
+| Key | Command | Action |
+|---+---+---|
+| ~a~ | ~emagent-attach-file~ | Attach a file. |
+| ~b~ | ~emagent-attach-buffer~ | Attach a buffer or active region. |
+| ~P~ | ~emagent-paste-image~ | Attach the clipboard image. |
+| ~x~ | ~emagent-remove-attachment~ | Remove a queued attachment (when attachments are queued). |
+| ~X~ | ~emagent-clear-attachments~ | Clear all queued attachments (when attachments are queued). |
+
+** Session
+
+| Key | Command | Action |
+|---+---+---|
+| ~1~ | ~emagent-menu-option-0~ | Change session config option 1 (when advertised). |
+| ~2~ | ~emagent-menu-option-1~ | Change session config option 2 (when advertised). |
+| ~3~ | ~emagent-menu-option-2~ | Change session config option 3 (when advertised). |
+| ~4~ | ~emagent-menu-option-3~ | Change session config option 4 (when advertised). |
+| ~5~ | ~emagent-menu-option-4~ | Change session config option 5 (when advertised). |
+| ~6~ | ~emagent-menu-option-5~ | Change session config option 6 (when advertised). |
+| ~m~ | ~emagent-menu-mode~ | Change session mode (legacy mode agents without a mode option). |
+| ~p~ | ~emagent-set-permission-policy~ | Set permission policy. |
+| ~o~ | ~emagent-config~ | Other config options (when more than 6 options exist). |
+| ~S~ | ~emagent-switch-session~ | Switch session (when agent supports session listing). |
+
+** Review
+
+| Key | Command | Action |
+|---+---+---|
+| ~d~ | ~emagent-diff-review~ | Open the Git diff of changes. |
+| ~v~ | ~emagent-transcript-review~ | Review the latest turn transcript. |
+| ~w~ | ~emagent-show-side-panes~ | Show side panes. |
+| ~e~ | ~emagent-export-org~ | Export conversation as Org. |
+| ~h~ | ~emagent-handoff~ | Hand off conversation to another agent. |
+
+** View
+
+| Key | Command | Action |
+|---+---+---|
+| ~f~ | ~emagent-toggle-tool-calls~ | Toggle tool call folds (menu stays open). |
+| ~t~ | ~emagent-fold-tool-calls~ | Fold all tool calls (menu stays open). |
+| ~T~ | ~emagent-unfold-tool-calls~ | Unfold all tool calls (menu stays open). |
+| ~i~ | ~emagent-status~ | Show session status. |
+| ~u~ | ~emagent-next-active~ | Switch to the next chat needing attention. |
+| ~l~ | ~emagent-list-sessions~ | Open the all-sessions overview. |
+
+* Auxiliary buffers
+
+** Sessions overview (~emagent-sessions-mode-map~)
+
+Derives from ~org-mode~ (~TAB~ folds headings).
+
+| Key | Command | Action |
+|---+---+---|
+| ~RET~ | ~emagent-sessions-visit~ | Visit the file at point, or switch to the session at point. |
+| ~n~ | ~emagent-sessions-next~ | Move to the next visible heading. |
+| ~p~ | ~emagent-sessions-previous~ | Move to the previous visible heading. |
+| ~g~ | ~emagent-sessions-refresh~ | Refresh the overview and re-resolve project roots. |
+| ~c~ | ~emagent-sessions-cancel~ | Cancel the active turn of the session at point. |
+| ~k~ | ~emagent-sessions-close~ | Close the session at point. |
+| ~q~ | ~quit-window~ | Quit the sessions window. |
+| ~a~ | ~emagent-sessions-allow~ | Allow the permission request at point (active on permission items). |
+| ~r~ | ~emagent-sessions-reject~ | Reject the permission request at point (active on permission items). |
+
+** Diff review (~emagent-diff-mode-map~)
+
+Minor mode active in ~diff-mode~ review buffers.
+
+| Key | Command | Action |
+|---+---+---|
+| ~C-c C-c~ | ~emagent-diff-send~ | Send the diff and inline comments to its chat (~C-u~ picks another chat). |
+| ~C-c C-o~ | ~emagent-diff-send-hunk~ | Send only the hunk at point (~C-u~ picks another chat). |
+
+** Transcript review (~emagent-transcript-review-mode-map~)
+
+Derives from ~org-mode~.
+
+| Key | Command | Action |
+|---+---+---|
+| ~C-c C-c~ | ~emagent-transcript-send~ | Send the transcript and inline feedback to its chat (~C-u~ picks another chat). |
+
+** Handoff (~emagent-handoff-mode-map~)
+
+Derives from ~org-mode~.
+
+| Key | Command | Action |
+|---+---+---|
+| ~C-c C-c~ | ~emagent-handoff-send~ | Send the handoff instruction and briefing to the target chat. |
+| ~C-c C-k~ | ~emagent-handoff-cancel~ | Cancel the handoff and kill the buffer. |
+
+** Refine preview (~emagent-refine-preview-mode-map~)
+
+Derives from ~diff-mode~.
+
+| Key | Command | Action |
+|---+---+---|
+| ~C-c C-c~ | ~emagent-refine-accept~ | Accept and apply the refined text. |
+| ~C-c C-k~ | ~emagent-refine-reject~ | Reject and discard the refined text. |
+
+** Status (~emagent-status-mode-map~)
+
+Derives from ~special-mode~ (~g~ refreshes via ~revert-buffer~, ~q~ quits).
+
+| Key | Command | Action |
+|---+---+---|
+| ~TAB~ | ~forward-button~ | Move to the next button. |
+| ~<backtab>~ | ~backward-button~ | Move to the previous button. |
+
+** ACP traffic (~emagent-traffic-mode-map~)
+
+Derives from ~tabulated-list-mode~ (~g~ refreshes via ~revert-buffer~, ~q~ quits).
+
+| Key | Command | Action |
+|---+---+---|
+| ~RET~ | ~emagent-traffic-show-message~ | Inspect the full JSON of the ACP message at point. |

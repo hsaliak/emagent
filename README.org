@@ -7,8 +7,10 @@ Org, with foldable tool calls and permission requests you can answer
 from Emacs. You can hand a conversation to another chat with your own
 instruction, even across project directories.
 
-Follow the [[file:TUTORIAL.org][tutorial]] for a first chat, or use the
-[[file:docs/emagent.org][user manual]] to look up commands and settings.
+Follow the [[file:TUTORIAL.org][tutorial]] for a first chat, see the
+[[file:docs/keybindings.org][keybindings cheat sheet]] for a quick
+reference, or use the [[file:docs/emagent.org][user manual]] to look
+up commands and settings.
 
 Watch the narrated video walkthrough (4 min 53 sec, with on-screen
 captions). Build a Python game with Claude, review and fix it with Codex,
@@ -178,42 +180,15 @@ skip sensitive files and files outside the session roots.
 | ~M-x emagent-send-buffer~ | Send the current buffer, or its narrowed portion, as a prompt to a chat. |
 | ~M-x emagent-handoff~ | Hand the conversation to an idle chat in any directory or a new session in the current directory. Review both directories and write your instruction in the Org buffer, then press ~C-c C-c~. It is also ~h~ in the chat menu (~C-c =~). |
 
-Keys in the chat buffer:
-
-| Key | Action |
-|---+---|
-| ~RET~ or ~C-c C-c~ | Send the prompt at the end of the buffer. |
-| ~C-j~, ~S-RET~ | Add a line to the prompt. |
-| ~M-p~, ~M-n~ | Earlier and later prompts, in the prompt area. |
-| ~M-r~ (in the prompt) | Pick a prompt from the history. |
-| ~u~ in the chat menu (~M-x emagent-next-active~) | Go to a chat that asks or has new output. |
-| ~C-u C-c C-c~ | Send one of the agent's commands. |
-| ~C-c C-k~ | Cancel the turn. |
-| ~C-c C-d~ | Show the Git diff in ~diff-mode~. There, ~C-c C-c~ sends it with your comments, and ~C-c C-o~ sends one hunk (prefix with ~C-u~ to send to another chat). |
-| ~C-c C-v~ | Review the latest turn; ~C-c C-c~ sends your feedback (~C-u C-c C-c~ hands it off to another chat). |
-| ~C-c C-w~ | Show the diff, the latest turn and ~vc-dir~ in side windows. |
-| ~C-c C-e~ | Export the conversation to Org. |
-| ~C-c C-a~ | Attach a file. |
-| ~P~ in the chat menu (~M-x emagent-paste-image~) | Attach the clipboard image (needs ~wl-paste~, ~xclip~ or a graphical Emacs). |
-| ~C-c C-y~ | Copy the latest response, as Markdown. |
-| ~r~ in the chat menu (~M-x emagent-resend-last~) | Send the latest prompt again. |
-| ~C-c C-m~ | Change a config option, such as the model or the mode. |
-| ~C-c C-t~ | Set the permission policy: ask, allow or reject. |
-| ~C-c C-r~ | Answer a permission request. |
-| ~C-c C-s~ | Switch to the selected session and replace the current chat by default. |
-| ~C-u C-c C-s~ | Switch to the selected session and keep the source chat open by default. |
-| ~C-c C-i~ | Show session status, connection lifecycle, and agent stderr. |
-| ~C-c C-z~ or ~f~ in the chat menu | Toggle folding for all tool calls. ~TAB~ toggles one section. |
-| ~C-c C-o~ | Open the link at point using Org. |
-
-Set ~emagent-switch-replace-buffer~ to nil to swap the two shortcuts.
+For all shortcuts across global, chat, menu, and auxiliary buffers,
+see the [[file:docs/keybindings.org][keybindings cheat sheet]].
 
 Run ~M-x emagent-start-acp-capture~ from a chat and choose a new JSONL
 file to record ACP messages from its agent process.  Run
 ~M-x emagent-stop-acp-capture~ to finish.  From =C-c C-i=, use
 /Open ACP log/ or /Inspect ACP traffic/ to read the recording.
 
-For global shortcuts, hooks, and side window settings, see the
+For hooks and side window settings, see the
 [[file:docs/emagent.org][user manual]].
 
 * Development
