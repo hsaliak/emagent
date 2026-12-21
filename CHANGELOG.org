@@ -2,6 +2,19 @@
 
 Notable changes to ~emagent~ and ~emagent-acp~.
 
+* 2026-12-21
+
+- Add ~emagent-attach-buffer~ (also bound to ~B~ in ~emagent-command-map~)
+  to attach the active region or whole buffer to the next prompt,
+  prompting for a buffer when invoked from a chat buffer or with a prefix
+  argument.
+- Add ~emagent-remove-attachment~ and ~emagent-clear-attachments~ to
+  manage queued attachments before sending.
+- Organize attachment actions (~emagent-attach-file~,
+  ~emagent-attach-buffer~, ~emagent-paste-image~,
+  ~emagent-remove-attachment~, ~emagent-clear-attachments~) and add
+  ~emagent-search-history~ in ~emagent-menu~.
+
 * 2026-12-20
 
 - In chat, ~C-c C-z~ toggles folding for all tool calls, and ~C-c C-o~

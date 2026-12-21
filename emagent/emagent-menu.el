@@ -107,6 +107,12 @@ buffer recorded by Transient while the menu is active."
     (emagent-acp-agent-capability (emagent-acp-session-connection session)
                                   :sessionCapabilities :list)))
 
+(defun emagent-menu--has-attachments-p ()
+  "Return non-nil when the chat has queued attachments."
+  (emagent-menu--in-chat
+    (and emagent--buffer-view
+         (consp (emagent--view-attachments emagent--buffer-view)))))
+
 (defun emagent-menu--policy-description ()
   "Return the menu text of the permission policy."
   (format "Permissions: %s"
@@ -124,8 +130,14 @@ buffer recorded by Transient while the menu is active."
     ("c" "Agent command…" emagent-send-command :if emagent-menu--has-commands-p)
     ("k" "Cancel" emagent-cancel)
     ("r" "Resend last" emagent-resend-last)
-    ("y" "Copy last response" emagent-yank-last-response)
-    ("a" "Attach file…" emagent-attach-file)]
+    ("H" "Search history…" emagent-search-history)
+    ("y" "Copy last response" emagent-yank-last-response)]
+   ["Attachments"
+    ("a" "Attach file…" emagent-attach-file)
+    ("b" "Attach buffer…" emagent-attach-buffer)
+    ("P" "Paste image" emagent-paste-image)
+    ("x" "Remove attachment…" emagent-remove-attachment :if emagent-menu--has-attachments-p)
+    ("X" "Clear attachments" emagent-clear-attachments :if emagent-menu--has-attachments-p)]
    ["Session"
     ("1" emagent-menu-option-0
      :description (lambda () (emagent-menu--option-description 0))
