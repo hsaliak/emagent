@@ -158,10 +158,11 @@ Use ~C-c C-e~ to make an editable Org copy.
 Use ~C-M-i~ or ~M-x completion-at-point~ after ~/~ at the start of a
 prompt or after a partial ~@path~. Emacs handles completion, so tools
 like Corfu can display candidates in the prompt and Vertico can display
-minibuffer pickers. Both are optional. An ~@path~ attaches a file
-relative to the session directory. Use ~C-c C-a~ for paths with spaces.
-Automatic attachments skip sensitive files and files outside the session
-roots.
+minibuffer pickers. Both are optional. Inside a project, ~@~ completes
+project-wide file paths via ~project-files~ (falling back to directory
+completion outside a project). An ~@path~ or ~@"path with spaces"~
+attaches a file relative to the session directory. Automatic attachments
+skip sensitive files and files outside the session roots.
 
 | Command | Action |
 |---+---|
