@@ -14,6 +14,18 @@ Notable changes to ~emagent~ and ~emagent-acp~.
   ~emagent-attach-buffer~, ~emagent-paste-image~,
   ~emagent-remove-attachment~, ~emagent-clear-attachments~) and add
   ~emagent-search-history~ in ~emagent-menu~.
+- Deconflict chat and diff keybindings with Org-mode and Emacs
+  conventions:
+  - In ~emagent-mode~, unbind ~C-c C-h~ (use ~M-r~ in the prompt),
+    ~C-c C-n~, ~C-c C-p~, and ~C-c C-u~ so Emacs prefix help and Org
+    heading navigation (~org-next-visible-heading~,
+    ~org-previous-visible-heading~, ~outline-up-heading~) work.
+  - Move ~emagent-menu~ from ~C-c C-g~ to ~C-c ?~ so ~C-c C-g~ aborts
+    the ~C-c~ prefix as expected, and add ~emagent-paste-image~ (~P~)
+    and ~emagent-next-active~ (~u~) to the menu alongside
+    ~emagent-resend-last~ (~r~).
+  - In ~emagent-diff-mode~, move ~emagent-diff-send-hunk~ from
+    ~C-c C-h~ to ~C-c C-o~ so ~C-c C-h~ prefix help works.
 
 * 2026-12-20
 

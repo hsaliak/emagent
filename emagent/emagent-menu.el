@@ -172,6 +172,7 @@ buffer recorded by Transient while the menu is active."
     ("t" "Fold tool calls" emagent-fold-tool-calls :transient t)
     ("T" "Unfold tool calls" emagent-unfold-tool-calls :transient t)
     ("i" "Status" emagent-status)
+    ("u" "Next active chat" emagent-next-active)
     ("l" "All sessions" emagent-list-sessions)]])
 
 (provide 'emagent-menu)

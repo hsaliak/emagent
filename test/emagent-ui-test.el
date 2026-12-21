@@ -851,10 +851,11 @@ closing the menu leaves its key map behind; the binding undoes that."
                    '(:sessionId "s1" :configId "effort" :value "high")))))
 
 (ert-deftest emagent-ui-menu-is-bound ()
-  "The menu has C-c C-g everywhere and ? in the transcript only."
+  "The menu has C-c ? everywhere and ? in the transcript only."
   (emagent-test-with-chat chat
     (emagent-ui-test--in chat
-      (should (eq (key-binding (kbd "C-c C-g")) 'emagent-menu))
+      (should (eq (key-binding (kbd "C-c ?")) 'emagent-menu))
+      (should-not (keymap-lookup emagent-mode-map "C-c C-g"))
       (emagent-test--prompt chat "x")
       (emagent-test--render chat)
       (goto-char (point-min))
@@ -1362,12 +1363,14 @@ closing the menu leaves its key map behind; the binding undoes that."
   (let ((emagent-placeholder nil)) (should-not (emagent--placeholder-text))))
 
 (ert-deftest emagent-ui-keys-do-not-take-org-commands-in-the-transcript ()
-  "The chat commands are on C-c C-LETTER, and M-r only in the input."
-  (should (eq (keymap-lookup emagent-mode-map "C-c C-u") #'emagent-next-active))
-  (should (eq (keymap-lookup emagent-mode-map "C-c C-h") #'emagent-search-history))
-  (should-not (eq (keymap-lookup emagent-mode-map "C-c C-j") #'emagent-next-active))
+  "Org heading navigation and Emacs prefix keys stay unbound in `emagent-mode-map'."
+  (should-not (keymap-lookup emagent-mode-map "C-c C-h"))
+  (should-not (keymap-lookup emagent-mode-map "C-c C-g"))
   (emagent-test-with-chat chat
     (emagent-ui-test--in chat
+      (should (eq (key-binding (kbd "C-c C-n")) #'org-next-visible-heading))
+      (should (eq (key-binding (kbd "C-c C-p")) #'org-previous-visible-heading))
+      (should (eq (key-binding (kbd "C-c C-u")) #'outline-up-heading))
       (goto-char (point-min))
       (should-not (eq (key-binding (kbd "M-r")) 'emagent-search-history)))))
 

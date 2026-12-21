@@ -11,7 +11,7 @@
 ;;   real index does not change.
 ;; - `emagent-diff-mode': a minor mode for any `diff-mode' buffer, also
 ;;   `vc-diff' and patch files.  C-c C-c sends the diff, with the
-;;   comments that you wrote into it, to a chat; C-c C-h sends the hunk
+;;   comments that you wrote into it, to a chat; C-c C-o sends the hunk
 ;;   at point.
 ;; - `emagent-transcript-review' (C-c C-v): the latest turn as Org, to
 ;;   annotate and send back as feedback (C-c C-c).
@@ -145,7 +145,7 @@ repository does not change.  Return nil outside a Git working tree."
 (defvar-keymap emagent-diff-mode-map
   :doc "Keymap of `emagent-diff-mode'."
   "C-c C-c" #'emagent-diff-send
-  "C-c C-h" #'emagent-diff-send-hunk)
+  "C-c C-o" #'emagent-diff-send-hunk)
 
 ;;;###autoload
 (define-minor-mode emagent-diff-mode

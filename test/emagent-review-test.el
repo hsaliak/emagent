@@ -121,7 +121,7 @@ the copy of the index must keep it too."
           (kill-buffer buffer))))))
 
 (ert-deftest emagent-diff-review-send-and-hunk ()
-  "C-c C-c sends the commented diff; C-c C-h sends one hunk with its header."
+  "C-c C-c sends the commented diff; C-c C-o sends one hunk with its header."
   (emagent-review-test-with-repo repo
     (with-temp-file "a.txt" (insert "one\nTWO\n"))
     (emagent-review-test-with-chat chat
@@ -132,7 +132,8 @@ the copy of the index must keep it too."
         (unwind-protect
             (progn
               (with-current-buffer buffer
-                (should (eq (key-binding (kbd "C-c C-h")) #'emagent-diff-send-hunk))
+                (should (eq (key-binding (kbd "C-c C-o")) #'emagent-diff-send-hunk))
+                (should-not (keymap-lookup emagent-diff-mode-map "C-c C-h"))
                 (goto-char (point-min))
                 (search-forward "+TWO")
                 (save-window-excursion (emagent-diff-send-hunk)))
