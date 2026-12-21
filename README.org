@@ -7,8 +7,10 @@ Org, with foldable tool calls and permission requests you can answer
 from Emacs. You can hand a conversation to another chat with your own
 instruction, even across project directories.
 
-Follow the [[file:TUTORIAL.org][tutorial]] for a first chat, or use the
-[[file:docs/emagent.org][user manual]] to look up commands and settings.
+Follow the [[file:TUTORIAL.org][tutorial]] for a first chat, see the
+[[file:docs/keybindings.org][keybindings cheat sheet]] for a quick
+reference, or use the [[file:docs/emagent.org][user manual]] to look
+up commands and settings.
 
 Watch the narrated video walkthrough (4 min 53 sec, with on-screen
 captions). Build a Python game with Claude, review and fix it with Codex,
@@ -213,7 +215,9 @@ file to record ACP messages from its agent process.  Run
 ~M-x emagent-stop-acp-capture~ to finish.  From =C-c C-i=, use
 /Open ACP log/ or /Inspect ACP traffic/ to read the recording.
 
-For global shortcuts, hooks, and side window settings, see the
+For every shortcut across global, chat, menu, and auxiliary buffers,
+see the [[file:docs/keybindings.org][keybindings cheat sheet]]. For
+hooks and side window settings, see the
 [[file:docs/emagent.org][user manual]].
 
 * Development

@@ -43,6 +43,7 @@ GUIDES = [
     ("README.org", "readme.html", "README", "emagent"),
     ("TUTORIAL.org", "tutorial.html", "Tutorial", "Your first chat"),
     ("docs/emagent.org", "manual.html", "Manual", "User manual"),
+    ("docs/keybindings.org", "keybindings.html", "Keybindings", "Keybindings"),
     ("CHANGELOG.org", "changelog.html", "Changelog", "Changelog"),
 ]
 
@@ -55,6 +56,8 @@ def web_links(org, video):
                           f"[[file:readme.html#{section.lower()}][{section}]]")
     for path, dest, _, _ in GUIDES:
         org = org.replace(f"[[file:{path}]", f"[[file:{dest}]")
+        if path.startswith("docs/"):
+            org = org.replace(f"[[file:{path.removeprefix('docs/')}]", f"[[file:{dest}]")
     for path in ("AGENTS.md", "docs/README.org"):
         org = org.replace(f"[[file:{path}]", f"[[{REPO}/blob/main/{path}]")
     org = org.replace("=TUTORIAL.org=", "[[file:tutorial.html][the tutorial]]")
