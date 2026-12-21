@@ -851,10 +851,10 @@ closing the menu leaves its key map behind; the binding undoes that."
                    '(:sessionId "s1" :configId "effort" :value "high")))))
 
 (ert-deftest emagent-ui-menu-is-bound ()
-  "The menu has C-c ? everywhere and ? in the transcript only."
+  "The menu has C-c C-q everywhere and ? in the transcript only."
   (emagent-test-with-chat chat
     (emagent-ui-test--in chat
-      (should (eq (key-binding (kbd "C-c ?")) 'emagent-menu))
+      (should (eq (key-binding (kbd "C-c C-q")) 'emagent-menu))
       (should-not (keymap-lookup emagent-mode-map "C-c C-g"))
       (emagent-test--prompt chat "x")
       (emagent-test--render chat)

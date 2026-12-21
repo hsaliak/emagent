@@ -168,13 +168,13 @@ roots.
 | ~M-x emagent~ | Show the chat of the project, or start one. ~C-u~ asks for the agent and the directory and starts a new chat; ~C-u C-u~ also starts a new agent process. |
 | ~C-x p a~ | Show the chat of the current project. It needs ~emagent-project-mode~. In ~C-x p p~, choose a project and press ~a~ for its chat. ~C-u~ starts another chat, for example with a second agent. See the tutorial on [[file:TUTORIAL.org][projects]] and [[file:TUTORIAL.org][several chats in one project]]. |
 | ~M-x emagent-list-sessions~ | A status buffer of every live session, grouped by project: state, permissions, tool calls, changed files. |
-| ~C-c ?~ in a chat, or ~?~ in the transcript | Open the chat menu. |
+| ~C-c C-q~ in a chat, or ~?~ in the transcript | Open the chat menu. |
 | ~M-x emagent-refine~ | Rewrite the region, or the buffer. ~C-/~ (undo) reverts it. |
 | ~M-x emagent-region~ | Chat briefly about the region. |
 | ~M-x emagent-attach-region~ | Attach the region to the next prompt of a chat. |
 | ~M-x emagent-attach-file~ | Attach a file to the next prompt of a chat. |
 | ~M-x emagent-send-buffer~ | Send the current buffer, or its narrowed portion, as a prompt to a chat. |
-| ~M-x emagent-handoff~ | Hand the conversation to an idle chat in any directory or a new session in the current directory. Review both directories and write your instruction in the Org buffer, then press ~C-c C-c~. It is also ~h~ in the chat menu (~C-c ?~). |
+| ~M-x emagent-handoff~ | Hand the conversation to an idle chat in any directory or a new session in the current directory. Review both directories and write your instruction in the Org buffer, then press ~C-c C-c~. It is also ~h~ in the chat menu (~C-c C-q~). |
 
 Keys in the chat buffer:
 
