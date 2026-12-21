@@ -2864,10 +2864,10 @@ The attachments of VIEW wait for it too.  NO-HISTORY is as in
         (user-error "Not sent")))))
 
 (defconst emagent--at-mention-regexp
-  (rx (or string-start (any " \t\n"))
+  (rx (or string-start (in " \t\n"))
       "@"
-      (or (seq "\"" (group (+ (not (any "\"\n")))) "\"")
-          (group (+ (not (any " \t\n\""))))))
+      (or (seq "\"" (group (+ (not (in "\"\n")))) "\"")
+          (group (+ (not (in " \t\n\""))))))
   "Regexp matching an @file mention in prompt input.
 Matches `@\"PATH\"' (quoted, allowing spaces) or `@PATH' (unquoted)
 at the start of input or after whitespace.
@@ -2875,7 +2875,7 @@ Group 1 is the path inside quotes (without the quotes).
 Group 2 is the unquoted path.")
 
 (defconst emagent--at-mention-trailing-punctuation-regexp
-  (rx (+ (any ".,;:!?)")))
+  (rx (+ (in ".,;:!?)")))
   "Regexp matching trailing sentence punctuation stripped from unquoted @PATH.")
 
 (defun emagent--mentioned-files (view input)
