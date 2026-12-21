@@ -2425,12 +2425,87 @@ its start callback, so its exit is cleanup rather than news."
   (format "%s%s" (or (plist-get err :message) err)
           (if (plist-get err :code) (format " (%s)" (plist-get err :code)) "")))
 
+(defun emagent--config-option-wire-value (option value)
+  "Normalize VALUE for config OPTION, or return `:invalid'."
+  (pcase (plist-get option :type)
+    ("boolean" (cond ((eq value t) t)
+                     ((memq value '(nil :false)) :false)
+                     (t :invalid)))
+    ("select"
+     (if (and (stringp value)
+              (seq-find (lambda (v) (equal (plist-get v :value) value))
+                        (emagent-acp-config-option-values option)))
+         value
+       :invalid))
+    (_ :invalid)))
+
+(defun emagent--apply-config-option (view session config-id raw-value next)
+  "Set CONFIG-ID of SESSION to RAW-VALUE, then call NEXT.
+Skip options that the agent does not advertise or that already
+have the requested value, noting mismatches in VIEW."
+  (let ((option (emagent-acp-session-config-option session config-id)))
+    (if (not option)
+        (progn
+          (emagent--note view (format "Config option not advertised: %s" config-id))
+          (funcall next))
+      (let ((value (emagent--config-option-wire-value option raw-value)))
+        (cond
+         ((eq value :invalid)
+          (emagent--note view (format "Invalid value for %s: %S" config-id raw-value))
+          (funcall next))
+         ((equal (plist-get option :currentValue) value)
+          (funcall next))
+         (t
+          (emagent-acp-set-config-option
+           session config-id value
+           :on-success (lambda (_) (funcall next))
+           :on-error (lambda (err)
+                       (emagent--note view (format "Config option %s failed: %s"
+                                                   config-id (emagent--error-text err)))
+                       (funcall next)))))))))
+
+(defun emagent--setup-session (view session done &optional on-abort)
+  "Attach SESSION to VIEW and apply its agent's defaults, then call DONE.
+Block prompts through any view of SESSION until setup finishes.
+Call ON-ABORT instead if VIEW dies or stops showing SESSION."
+  (let* ((name (emagent-acp-connection-name (emagent-acp-session-connection session)))
+         (pairs (plist-get (emagent-agent name) :config-options))
+         (buffer (emagent--view-buffer view))
+         (active t))
+    (cl-labels
+        ((finish (callback)
+           (when active
+             (setq active nil)
+             (emagent--plist-put session :emagent-configuring nil)
+             (when (buffer-live-p buffer)
+               (with-current-buffer buffer
+                 (remove-hook 'kill-buffer-hook #'abort t)))
+             (when callback (funcall callback))))
+         (abort () (finish on-abort))
+         (step ()
+           (when active
+             (cond
+              ((or (not (eq (emagent--view-session view) session))
+                   (eq (emagent-acp-session-state session) 'closed))
+               (abort))
+              ((null pairs) (finish done))
+              (t
+               (let ((pair (pop pairs)))
+                 (emagent--apply-config-option
+                  view session (car pair) (cdr pair) #'step)))))))
+      (emagent--plist-put session :emagent-configuring t)
+      (with-current-buffer buffer
+        (add-hook 'kill-buffer-hook #'abort nil t))
+      (emagent--attach view session)
+      (step))))
+
 (defun emagent--new-session (view &optional authenticated)
   "Create a session for VIEW on its connection, then attach it.
 Ask for an advertised auth method when the agent needs it, unless
 AUTHENTICATED.  The options in `emagent--session-options' of the
-view's buffer go to `emagent-acp-session-new'.  Then send a prompt
-that waited for the session (`emagent--pending-prompt'), and call
+view's buffer go to `emagent-acp-session-new'.  Then apply any
+`:config-options' from `emagent-agents', send a prompt that
+waited for the session (`emagent--pending-prompt'), and call
 `emagent--on-session' of the buffer, if any, with the view.
 Do nothing when VIEW's buffer is dead already: the chat was killed
 while the connection was starting."
@@ -2445,11 +2520,13 @@ while the connection was starting."
                            ;; The chat was killed while the agent made it.
                            (emagent-acp-session-close session)
                          (emagent--plist-put session :emagent-created t)
-                         (emagent--attach view session)
-                         (emagent--flush-pending-prompt view)
-                         (when-let* ((function (buffer-local-value
-                                                'emagent--on-session buffer)))
-                           (funcall function view)))))
+                         (emagent--setup-session
+                          view session
+                          (lambda ()
+                            (emagent--flush-pending-prompt view)
+                            (when-let* ((function (buffer-local-value
+                                                   'emagent--on-session buffer)))
+                              (funcall function view)))))))
        :on-error
        (lambda (err)
          (if (and (eql (plist-get err :code) emagent-acp-rpc-error-auth-required)
@@ -2820,6 +2897,8 @@ not started yet creates one first and sends TEXT when it is ready."
 (defun emagent--send-prompt (view session text no-history)
   "Send TEXT as a prompt of SESSION in VIEW.
 NO-HISTORY is as in `emagent-send-text'."
+  (when (emagent--plist session :emagent-configuring)
+    (user-error "The session is configuring; send again in a moment"))
   (let* ((connection (emagent-acp-session-connection session))
          (blocks (cons (emagent-acp-text-block text)
                        (mapcar (lambda (item) (emagent--attachment-block connection item))

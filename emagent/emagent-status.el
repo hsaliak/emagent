@@ -80,6 +80,21 @@ Press \\[revert-buffer] to refresh."
   (when-let* ((error (emagent-acp-connection-error connection)))
     (insert (format "Error:        %s\n" (emagent--one-line (emagent--error-text error))))))
 
+(defun emagent--format-option-details (option)
+  "Return id, current value, and choices of OPTION for `:config-options'."
+  (let ((id (plist-get option :id))
+        (current (plist-get option :currentValue)))
+    (pcase (plist-get option :type)
+      ("boolean"
+       (format "id: %S, current: %S, values: t, nil" id (eq current t)))
+      (_
+       (let ((values (mapconcat (lambda (v) (format "%S" (plist-get v :value)))
+                                (emagent-acp-config-option-values option)
+                                ", ")))
+         (format "id: %S, current: %S%s"
+                 id current
+                 (if (string-empty-p values) "" (concat ", values: " values))))))))
+
 (defun emagent--insert-session-status (session)
   "Insert the state and options of SESSION."
   (insert (format "Session:      %s (%s)\n" (emagent-acp-session-id session)
@@ -91,8 +106,10 @@ Press \\[revert-buffer] to refresh."
     (insert (format "Usage:        %s\n" (if (string-empty-p usage) "-" usage))))
   (insert (format "Last stop:    %s\n" (or (emagent-acp-session-stop-reason session) "-")))
   (seq-doseq (option (emagent-acp-session-config-options session))
-    (insert (format "Option:       %s = %s\n" (plist-get option :name)
-                    (emagent--config-current option))))
+    (insert (format "Option:       %s = %s\n              %s\n"
+                    (plist-get option :name)
+                    (emagent--config-current option)
+                    (emagent--format-option-details option))))
   (insert (format "Commands:     %s\n"
                   (mapconcat (lambda (c) (concat "/" (plist-get c :name)))
                              (emagent-acp-session-commands session) " "))))

@@ -145,6 +145,55 @@ gets its credentials this way:
                :environment my-agent-environment))
 #+end_src
 
+To apply default ACP session configuration options (such as model,
+thinking level, or permission mode) to every new session, add
+~:config-options~ to the agent's entry.  Its value is an alist of
+~(CONFIG-ID . VALUE)~ pairs applied in order via
+~session/set_config_option~ right after ~session/new~ (resumed and
+loaded sessions keep their existing values).  ~VALUE~ is a string for
+~select~ options, or ~t~ / ~nil~ for ~boolean~ options.
+While defaults are being applied, sending another prompt reports that
+the session is configuring; the input and any queued first prompt are
+preserved.  Unknown options, invalid values, and agent errors are noted
+in the chat and skipped.  Put the model before options whose choices
+depend on it, such as thinking level: each reply updates the choices
+used to validate the next default.
+
+To discover the exact ~CONFIG-ID~ strings and valid values an agent
+supports, start a chat with it and press =C-c C-i= (~M-x emagent-status~).
+Each advertised option is listed with its display name, raw ~id~,
+~current~ value, and valid ~values~:
+
+#+begin_example
+Option:       Thinking Level = Low
+              id: "thought_level", current: "low", values: "low", "medium", "high", "xhigh"
+Option:       Fast mode = off
+              id: "fast", current: nil, values: t, nil
+#+end_example
+
+Copy the ~id~ and chosen value into ~emagent-agents~ (or edit them via
+=M-x customize-option RET emagent-agents=).  To set defaults on a
+built-in agent without repeating its ~:command~:
+
+#+begin_src emacs-lisp
+(setf (plist-get (alist-get "Antigravity" emagent-agents nil nil #'equal)
+                 :config-options)
+      '(("model" . "gemini-4-neon")
+        ("thought_level" . "medium")
+        ("mode" . "auto")))
+#+end_src
+
+For a custom agent, include ~:config-options~ in the same entry as
+~:command~ and ~:environment~:
+
+#+begin_src emacs-lisp
+(setf (alist-get "My agent" emagent-agents nil nil #'equal)
+      '(:command ("my-agent" "--acp")
+        :config-options (("model" . "my-model-v2")
+                         ("mode" . "auto")
+                         ("fast" . t))))
+#+end_src
+
 Set ~emagent-default-agent~ to a name to skip the question for the
 agent.
 
