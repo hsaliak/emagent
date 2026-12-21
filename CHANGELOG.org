@@ -26,6 +26,12 @@ Notable changes to ~emagent~ and ~emagent-acp~.
     ~emagent-resend-last~ (~r~).
   - In ~emagent-diff-mode~, move ~emagent-diff-send-hunk~ from
     ~C-c C-h~ to ~C-c C-o~ so ~C-c C-h~ prefix help works.
+- ~@~ file completion (~emagent-complete-file~) now offers project-wide
+  relative file paths via ~project-files~ inside a project, falling back
+  to ~completion-file-name-table~ outside a project.
+- ~@~ file mentions now support quoted paths with spaces
+  (~@"path with spaces"~) in both completion and prompt parsing, while
+  preserving session-root and sensitive-file checks.
 
 * 2026-12-20
 

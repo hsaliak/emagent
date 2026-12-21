@@ -1282,6 +1282,114 @@ closing the menu leaves its key map behind; the binding undoes that."
               (should (memq #'emagent-complete-file completion-at-point-functions))))
         (delete-directory dir t)))))
 
+(ert-deftest emagent-ui-complete-file-uses-project-files-and-falls-back ()
+  "`emagent-complete-file' uses `project-files' in a project and falls back outside."
+  (emagent-test-with-chat chat
+    (let* ((dir (make-temp-file "emagent-proj-complete" t))
+           (sub (expand-file-name "src" dir))
+           (f1 (expand-file-name "src/main.el" dir))
+           (f2 (expand-file-name "my docs/notes.org" dir))
+           (view (emagent-test-chat-view chat)))
+      (unwind-protect
+          (progn
+            (make-directory sub t)
+            (make-directory (file-name-directory f2) t)
+            (write-region "x" nil f1)
+            (write-region "y" nil f2)
+            (setf (emagent--view-directory view) dir)
+            ;; Inside a project: offers project-wide relative paths.
+            (cl-letf (((symbol-function 'project-current) (lambda (&rest _) 'fake-project))
+                      ((symbol-function 'project-files) (lambda (_) (list f1 f2))))
+              (emagent-ui-test--in chat
+                (goto-char (point-max))
+                (insert "see @src/")
+                (let ((result (emagent-complete-file)))
+                  (should result)
+                  (should (equal (all-completions "src/" (nth 2 result)) '("src/main.el")))
+                  (should (eq (completion-metadata-get
+                               (completion-metadata "src/" (nth 2 result) nil)
+                               'category)
+                              'file)))
+                ;; Selecting a path with spaces quotes it via :exit-function.
+                (delete-region (emagent--view-input view) (point-max))
+                (insert "see @my")
+                (let* ((result (emagent-complete-file))
+                       (exit-fn (plist-get (nthcdr 3 result) :exit-function)))
+                  (should result)
+                  (should exit-fn)
+                  (delete-region (nth 0 result) (nth 1 result))
+                  (insert "my docs/notes.org")
+                  (funcall exit-fn "my docs/notes.org" 'finished)
+                  (should (equal (emagent--input view) "see @\"my docs/notes.org\"")))
+                ;; Completing inside @"..." closes the quote.
+                (delete-region (emagent--view-input view) (point-max))
+                (insert "see @\"my docs/")
+                (let* ((result (emagent-complete-file))
+                       (exit-fn (plist-get (nthcdr 3 result) :exit-function)))
+                  (should result)
+                  (should (equal (buffer-substring (nth 0 result) (nth 1 result)) "my docs/"))
+                  (should (equal (all-completions "my docs/" (nth 2 result))
+                                 '("my docs/notes.org")))
+                  (delete-region (nth 0 result) (nth 1 result))
+                  (insert "my docs/notes.org")
+                  (funcall exit-fn "my docs/notes.org" 'finished)
+                  (should (equal (emagent--input view) "see @\"my docs/notes.org\"")))
+                ;; Closed quote followed by text does not trigger completion.
+                (delete-region (emagent--view-input view) (point-max))
+                (insert "see @\"my docs/notes.org\" foo")
+                (should-not (emagent-complete-file))))
+            ;; Outside a project: falls back to `completion-file-name-table'.
+            (cl-letf (((symbol-function 'project-current) (lambda (&rest _) nil)))
+              (emagent-ui-test--in chat
+                (delete-region (emagent--view-input view) (point-max))
+                (insert "see @sr")
+                (let ((result (emagent-complete-file)))
+                  (should result)
+                  (should (equal (all-completions "sr" (nth 2 result)) '("src/")))))))
+        (delete-directory dir t)))))
+
+(ert-deftest emagent-ui-at-file-quoted-paths-and-security ()
+  "Quoted @\"path with spaces\" attaches files and enforces root and sensitive checks."
+  (emagent-test-with-chat chat
+    (let* ((dir (make-temp-file "emagent-quoted" t))
+           (sub (expand-file-name "my dir" dir))
+           (spaced (expand-file-name "my dir/note, 1.org" dir))
+           (plain (expand-file-name "plain.txt" dir))
+           (secret (expand-file-name "my dir/.env" dir))
+           (view (emagent-test-chat-view chat))
+           (said nil))
+      (unwind-protect
+          (progn
+            (make-directory sub t)
+            (write-region "hello\n" nil spaced)
+            (write-region "world\n" nil plain)
+            (write-region "SECRET=1\n" nil secret)
+            (setf (emagent--view-directory view) dir)
+            (setf (emagent-acp-session-roots (emagent-test-chat-session chat)) (list dir))
+            ;; Parses both quoted and unquoted mentions, trimming punctuation only on unquoted.
+            (should (equal (emagent--mentioned-files
+                            view "see @\"my dir/note, 1.org\" and @plain.txt, please")
+                           (list spaced plain)))
+            ;; Outside roots is rejected for both unquoted and quoted mentions.
+            (should-not (emagent--mentioned-files view "see @/etc/hosts and @\"/etc/hosts\""))
+            ;; Non-whitespace prefix before @"..." does not match.
+            (should-not (emagent--mentioned-files view "mail me@\"my dir/note, 1.org\""))
+            ;; Sensitive files are skipped for quoted mentions too.
+            (should (emagent-acp-fs-sensitive-p secret))
+            (cl-letf (((symbol-function 'message)
+                       (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+              (emagent--attach-mentions view "see @\"my dir/.env\""))
+            (should-not (emagent--view-attachments view))
+            (should (seq-find (lambda (m) (string-search "sensitive" m)) said))
+            ;; Sending attaches the quoted path as a prompt block.
+            (emagent-test--type chat "read @\"my dir/note, 1.org\"")
+            (emagent-ui-test--in chat (emagent-send))
+            (let ((blocks (emagent-acp-json-get (emagent-test-wire-last (emagent-test-chat-wire chat))
+                                                :params :prompt)))
+              (should (= (length blocks) 2))
+              (should (string-search "note, 1.org" (format "%S" (aref blocks 1))))))
+        (delete-directory dir t)))))
+
 ;;;; Input, activity and limits
 
 (ert-deftest emagent-ui-return-on-an-empty-input-does-nothing ()

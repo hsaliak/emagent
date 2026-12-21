@@ -2864,7 +2864,7 @@ The attachments of VIEW wait for it too.  NO-HISTORY is as in
         (user-error "Not sent")))))
 
 (defun emagent--mentioned-files (view input)
-  "Return the files that INPUT mentions as @PATH, in VIEW's session roots.
+  "Return the files that INPUT mentions as @PATH or @\"PATH\", in VIEW's roots.
 PATH is relative to the directory of VIEW.  Only an existing regular
 file inside the roots counts; the roots are checked, not guessed."
   (let ((directory (emagent--view-directory view))
@@ -2872,11 +2872,16 @@ file inside the roots counts; the roots are checked, not guessed."
                    (emagent-acp-session-roots session)
                  (list (emagent--view-directory view))))
         (files nil) (start 0))
-    (while (string-match "\\(?:\\`\\|[ \t\n]\\)@\\([^ \t\n]+\\)" input start)
+    (while (string-match
+            "\\(?:\\`\\|[ \t\n]\\)@\\(?:\"\\([^\"\n]+\\)\"\\|\\([^ \t\n\"]+\\)\\)"
+            input start)
       (setq start (match-end 0))
-      (let ((file (expand-file-name
-                   (string-trim-right (match-string 1 input) "[.,;:!?)]+") directory)))
-        (when (and (file-regular-p file)
+      (let* ((raw (or (match-string 1 input)
+                      (string-trim-right (match-string 2 input) "[.,;:!?)]+")))
+             (file (and (not (string-empty-p raw))
+                        (expand-file-name raw directory))))
+        (when (and file
+                   (file-regular-p file)
                    (emagent-acp-fs-inside-roots-p file roots))
           (cl-pushnew file files :test #'equal))))
     (nreverse files)))
@@ -2891,25 +2896,76 @@ file inside the roots counts; the roots are checked, not guessed."
                           (emagent--view-attachments view)))
            (emagent--attach-item view (list :file file) (abbreviate-file-name file))))))
 
+(defun emagent--at-file-bounds (input-start end)
+  "Return (START END QUOTED) for an @file mention ending at END, or nil.
+INPUT-START is the start of the editable input area."
+  (save-excursion
+    (goto-char end)
+    (let ((word-start (progn (skip-chars-backward "^ \t\n" input-start) (point))))
+      (if (and (eq (char-after word-start) ?@)
+               (not (eq (char-after (1+ word-start)) ?\")))
+          (list (1+ word-start) end nil)
+        (goto-char end)
+        (let ((limit (max input-start (line-beginning-position))))
+          (when (search-backward "@\"" limit t)
+            (let ((pos (point)))
+              (when (or (= pos input-start)
+                        (memq (char-before pos) '(?\s ?\t ?\n)))
+                (goto-char (+ pos 2))
+                (unless (search-forward "\"" end t)
+                  (list (+ pos 2) end t))))))))))
+
+(defun emagent--project-file-candidates (directory)
+  "Return project files relative to DIRECTORY, or nil outside a project."
+  (when-let* ((project (ignore-errors (project-current nil directory)))
+              (files (ignore-errors (project-files project))))
+    (mapcar (lambda (file) (file-relative-name file directory)) files)))
+
+(defun emagent--file-completion-table (directory)
+  "Return a completion table for @file mentions in DIRECTORY."
+  (if-let* ((candidates (emagent--project-file-candidates directory)))
+      (lambda (string predicate action)
+        (if (eq action 'metadata)
+            '(metadata (category . file))
+          (complete-with-action action candidates string predicate)))
+    (lambda (string predicate action)
+      (let ((default-directory directory))
+        (if (eq action 'metadata)
+            '(metadata (category . file))
+          (complete-with-action action #'completion-file-name-table
+                                string predicate))))))
+
+(defun emagent--complete-file-exit (quoted candidate status)
+  "Quote CANDIDATE when it has whitespace or close an open quote.
+QUOTED is non-nil when completing inside @\"...\".  STATUS is the
+completion exit status."
+  (when (memq status '(finished sole))
+    (cond
+     (quoted
+      (unless (eq (char-after) ?\")
+        (insert "\"")))
+     ((string-match-p "[ \t]" candidate)
+      (let ((start (- (point) (length candidate))))
+        (save-excursion
+          (goto-char start)
+          (insert "\""))
+        (insert "\""))))))
+
 (defun emagent-complete-file ()
-  "Complete the @PATH at point in the input with files below the chat directory.
+  "Complete @PATH or @\"PATH\" at point with project or directory files.
 For `completion-at-point-functions'.  A file named in the prompt as
-@PATH goes to the agent as an attachment when the prompt is sent."
+@PATH or @\"PATH\" goes to the agent as an attachment when the prompt
+is sent."
   (when-let* ((view emagent--buffer-view)
               ((emagent--in-input-p))
-              (end (point))
-              (start (save-excursion
-                       (skip-chars-backward "^ \t\n" (emagent--view-input view))
-                       (point)))
-              ((eq (char-after start) ?@))
+              (bounds (emagent--at-file-bounds (emagent--view-input view) (point)))
               (directory (file-name-as-directory (emagent--view-directory view))))
-    (list (1+ start) end
-          (lambda (string predicate action)
-            (let ((default-directory directory))
-              (if (eq action 'metadata)
-                  '(metadata (category . file))
-                (complete-with-action action #'completion-file-name-table string predicate))))
-          :exclusive 'no)))
+    (pcase-let ((`(,start ,end ,quoted) bounds))
+      (list start end
+            (emagent--file-completion-table directory)
+            :exclusive 'no
+            :exit-function (lambda (candidate status)
+                             (emagent--complete-file-exit quoted candidate status))))))
 
 (defun emagent-send (&optional command)
   "Send the prompt in the input area at the end of the buffer.
