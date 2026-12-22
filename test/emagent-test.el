@@ -16,6 +16,13 @@
 (require 'emagent-chat-test-helpers)
 (require 'emagent-status)
 
+;;;; Agent registry
+
+(ert-deftest emagent-rovo-command ()
+  "Start Rovo CLI in ACP mode without extra command-line options."
+  (should (equal (plist-get (emagent-agent "Rovo") :command)
+                 '("rovo" "acp"))))
+
 ;;;; Messages
 
 (ert-deftest emagent-turn-renders-org ()

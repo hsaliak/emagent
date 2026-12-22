@@ -113,6 +113,7 @@ variables.  The default list is:
 | Claude      | =npx -y @agentclientprotocol/claude-agent-acp=   |
 | Codex       | =npx -y @agentclientprotocol/codex-acp=          |
 | Antigravity | =agy acp= (agy 1.5.23 or later)                  |
+| Rovo        | =rovo acp=                                       |
 
 Each agent runs as its own process, started in the session directory.
 Log in with the agent's own tools before the first chat; for example,
