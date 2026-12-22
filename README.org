@@ -129,6 +129,7 @@ first chat.
 | Claude | ~npx -y @agentclientprotocol/claude-agent-acp~ | Node.js, and a Claude Code login. |
 | Codex | ~npx -y @agentclientprotocol/codex-acp~ | Node.js, and a Codex login, or a login method that emagent offers. |
 | Antigravity | ~agy acp~ | agy 1.5.23 or later; log in with ~agy acp --login~. |
+| Rovo | ~rovo acp~ | Install [[https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta][Rovo CLI]] and sign in with ~rovo login~. |
 
 If the agent answers ~session/new~ with "authentication required", emagent
 offers the login methods that the agent advertises.

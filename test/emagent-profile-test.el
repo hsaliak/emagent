@@ -17,7 +17,7 @@
   "The only package file that may name an agent in code.")
 
 (defconst emagent-profile-test--forbidden
-  '("claude" "codex" "agy" "antigravity" "gemini" "grok" "goose")
+  '("claude" "codex" "agy" "antigravity" "gemini" "grok" "goose" "rovo")
   "Agent names that the package code must not contain.")
 
 (defun emagent-profile-test--package-files ()

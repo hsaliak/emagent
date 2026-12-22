@@ -20,6 +20,7 @@
   '(("Claude" :command ("npx" "--prefer-offline" "-y" "@agentclientprotocol/claude-agent-acp"))
     ("Codex" :command ("npx" "--prefer-offline" "-y" "@agentclientprotocol/codex-acp"))
     ("Antigravity" :command ("agy" "acp"))
+    ("Rovo" :command ("rovo" "acp"))
     ;; `--leader` joins the grok process that already runs on this
     ;; machine, so a session it started (in a terminal, or from a phone)
     ;; is listed and can be resumed here, and both see the same turns.
