@@ -437,6 +437,64 @@ the session, and =a= and =r= allow or reject a permission request on
 its line.  The buffer updates by itself, at most every
 =emagent-sessions-refresh-interval= seconds.
 
+* MCP servers
+:PROPERTIES:
+:DESCRIPTION: Remote MCP servers for every chat, with OAuth login.
+:END:
+
+~emagent-mcp-servers~ lists remote MCP servers that emagent gives to
+every chat session (not to the one-shot sessions of ~emagent-refine~).  Each one goes to the agent in the ACP ~mcpServers~ of
+~session/new~, ~session/load~ and ~session/resume~.  The agent then
+talks to the server itself.  Only agents that advertise HTTP MCP
+servers (~mcpCapabilities.http~) get them.  At the time of writing,
+that is Claude and Codex, but not agy.  The agent sees each server as
+=emagent-NAME=, so it never clashes with a server in the agent's own
+configuration.
+
+#+begin_src emacs-lisp
+(setq emagent-mcp-servers
+      '((linear :url "https://mcp.linear.app/mcp" :auth oauth2)
+        (internal :url "https://mcp.example.com/mcp"
+                  :headers (("Authorization" auth-source
+                             :host "mcp.example.com" :format "Bearer %s")))))
+#+end_src
+
+A server needs no credentials, or uses static headers, or uses OAuth:
+
+- Static headers :: ~:headers~ is an alist of header names and
+  values.  A value is a string, or =(auth-source . QUERY)=, where QUERY
+  is a plist for ~auth-source-search~ plus an optional ~:format~.
+- OAuth :: With =:auth oauth2=, run =M-x emagent-mcp-login= once.
+  emagent finds the server's authorization server and registers itself
+  as a client (Dynamic Client Registration).  It asks before it opens
+  the login page in your browser, and it waits for the redirect on
+  =127.0.0.1=.  A server without client registration needs
+  ~:client-id~, and ~:callback-port~ when its client has a fixed
+  redirect URI.  ~:scopes~ overrides the scopes that the server
+  advertises.
+
+The OAuth tokens are kept in ~emagent-oauth-store-file~, a plstore
+whose tokens are encrypted with GnuPG.  emagent gives agents only the
+access token.  The refresh token never leaves Emacs.  An access token
+that has expired is refreshed when a session starts.  When the token
+behind an open chat changes or is about to expire, the chat closes
+and resumes its session with the new token before the next prompt.
+This is the case after a login, a logout or a refresh.  An agent that
+cannot close and resume sessions keeps its old token until you start
+a new chat.  The chat says so once.  =M-x emagent-mcp-logout= forgets
+the tokens of a server.
+
+A server that emagent cannot use is left out of the session, with a
+note in the chat that says why.  Examples are a server that is not
+logged in, a secret that ~auth-source~ does not find, and a URL that
+is not https.  ~emagent-status~ (=C-c C-i=) lists each server and the
+state of its login.  Only the global value of ~emagent-mcp-servers~
+counts, so a directory-local value cannot send your credentials
+elsewhere.  The servers in the agent's own configuration, for example
+from =claude mcp add=, stay as they are.  Log in to those with the
+agent's own tools.  The MCP guide, =docs/mcp.org=, has more examples
+and a troubleshooting list.
+
 * Herdr-core terminals
 :PROPERTIES:
 :DESCRIPTION: Show a session in a terminal that other clients can attach to.
@@ -623,6 +681,7 @@ options that you most often change are:
 | ~emagent-turn-end-functions~     | Functions to call after each turn (see Hooks).         |
 | ~emagent-history-file~           | The file that keeps the prompt history.                |
 | ~emagent-refine-preview~         | Whether refine results are shown as a diff first.      |
+| ~emagent-mcp-servers~            | Remote MCP servers for every chat (see MCP servers).    |
 | ~emagent-acp-fs-confirm-function~ | How a risky file operation is approved.               |
 | ~emagent-acp-terminal-default-limit~ | Bytes of output that a terminal keeps.             |
 

@@ -192,6 +192,10 @@ file to record ACP messages from its agent process.  Run
 For hooks and side window settings, see the
 [[file:docs/emagent.org][user manual]].
 
+To give every chat remote MCP servers, with static credentials or an
+OAuth login in your browser, set ~emagent-mcp-servers~ and see
+[[file:docs/mcp.org][MCP servers]].
+
 * Development
 
 We use emagent itself to develop emagent, from reviewing diffs in Org

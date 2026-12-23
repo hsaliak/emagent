@@ -241,8 +241,7 @@ must hear what the agent said, not the \"shutdown\" that follows."
   (emagent-acp--mark-closed connection)
   (dolist (session (emagent-acp-connection-session-list connection))
     (emagent-acp--cancel-permissions session)
-    (setf (emagent-acp-session-state session) 'closed)
-    (emagent-acp--notify session (list :type 'state)))
+    (emagent-acp--set-state session 'closed))
   (when-let* ((on-exit (emagent-acp--handler connection :on-exit)))
     (funcall on-exit connection event)))
 
@@ -345,6 +344,11 @@ REPLY is the reply function of `emagent-acp-rpc'."
   "Remove FUNCTION from the subscribers of SESSION."
   (setf (emagent-acp-session-subscribers session)
         (delq function (emagent-acp-session-subscribers session))))
+
+(defun emagent-acp--set-state (session state)
+  "Set the state of SESSION to STATE and tell its subscribers."
+  (setf (emagent-acp-session-state session) state)
+  (emagent-acp--notify session (list :type 'state)))
 
 (defun emagent-acp--notify (session change)
   "Call the subscribers of SESSION with CHANGE.
@@ -473,14 +477,12 @@ params.  ON-SUBSCRIBE, ON-SUCCESS and ON-ERROR are callbacks."
      (lambda (result)
        (emagent-acp--absorb-session-result session result)
        (emagent-acp-session-end-turn session)
-       (setf (emagent-acp-session-state session) 'idle)
-       (emagent-acp--notify session (list :type 'state))
+       (emagent-acp--set-state session 'idle)
        (when on-success (funcall on-success session)))
      :on-error
      (lambda (err)
        (remhash session-id (emagent-acp-connection-sessions connection))
-       (setf (emagent-acp-session-state session) 'closed)
-       (emagent-acp--notify session (list :type 'state))
+       (emagent-acp--set-state session 'closed)
        (when on-error (funcall on-error err))))))
 
 (defcustom emagent-acp-session-list-page-limit 20
@@ -572,13 +574,65 @@ argument.  Closing a closed session only calls ON-DONE."
                      "session/close"))))
       (emagent-acp--cancel-permissions session)
       (remhash id (emagent-acp-connection-sessions connection))
-      (setf (emagent-acp-session-state session) 'closed)
-      (emagent-acp--notify session (list :type 'state))
+      (emagent-acp--set-state session 'closed)
       (if method
           (emagent-acp-rpc-request (emagent-acp-connection-rpc connection) method
                                    (list :sessionId id)
                                    :on-success done :on-error done)
         (funcall done)))))
+
+(defun emagent-acp-session-reconnectable-p (session)
+  "Return non-nil when the agent of SESSION can close and resume it.
+See `emagent-acp-session-reconnect'."
+  (let ((connection (emagent-acp-session-connection session)))
+    (and (emagent-acp-agent-capability connection :sessionCapabilities :close)
+         (emagent-acp-agent-capability connection :sessionCapabilities :resume)
+         t)))
+
+(cl-defun emagent-acp-session-reconnect (session &key mcp-servers system-prompt
+                                                  on-success on-error)
+  "Close the idle SESSION on its agent and resume it at once.
+The session object, its transcript and its subscribers stay, and
+the agent reconnects to MCP-SERVERS, a vector of McpServer plists.
+The resume sends MCP-SERVERS and SYSTEM-PROMPT as given, so pass
+the ones that SESSION was opened with to keep them.
+Requires `sessionCapabilities.close' and `sessionCapabilities.resume'.
+Call ON-SUCCESS with SESSION, or ON-ERROR with the error plist.  A
+failed close leaves SESSION open; a failed resume closes it.  When
+SESSION is closed before the agent answers the close, it stays
+closed and ON-ERROR is called."
+  (let ((connection (emagent-acp-session-connection session))
+        (id (emagent-acp-session-id session)))
+    (emagent-acp--require connection "session/close" :sessionCapabilities :close)
+    (emagent-acp--require connection "session/resume" :sessionCapabilities :resume)
+    (unless (eq (emagent-acp-session-state session) 'idle)
+      (error "Session %s is not idle" id))
+    (emagent-acp--set-state session 'loading)
+    (emagent-acp-rpc-request
+     (emagent-acp-connection-rpc connection) "session/close" (list :sessionId id)
+     ;; SESSION is still registered, so the resume reuses the object.
+     :on-success (lambda (_)
+                   (if (emagent-acp--reconnecting-p session)
+                       (emagent-acp--resume-or-load
+                        connection "session/resume" id (emagent-acp-session-cwd session)
+                        (cdr (emagent-acp-session-roots session)) mcp-servers
+                        system-prompt nil on-success on-error)
+                     (when on-error
+                       (funcall on-error (emagent-acp-rpc-error
+                                          emagent-acp-rpc-error-internal
+                                          "The session was closed during the reconnect")))))
+     :on-error (lambda (err)
+                 (when (emagent-acp--reconnecting-p session)
+                   (emagent-acp--set-state session 'idle))
+                 (when on-error (funcall on-error err))))))
+
+(defun emagent-acp--reconnecting-p (session)
+  "Return non-nil while SESSION waits for the close of its reconnect.
+A session closed meanwhile has left `loading' and its connection."
+  (and (eq (emagent-acp-session-state session) 'loading)
+       (eq (gethash (emagent-acp-session-id session)
+                    (emagent-acp-connection-sessions (emagent-acp-session-connection session)))
+           session)))
 
 (cl-defun emagent-acp-session-delete (connection session-id &key on-success on-error)
   "Delete SESSION-ID on CONNECTION.  Requires `sessionCapabilities.delete'.

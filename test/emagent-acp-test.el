@@ -595,6 +595,90 @@ must not stop after an empty first page."
     (should (equal (emagent-acp-session-cwd b) "/tmp/other"))
     (should (= (emagent-acp-connection-violations connection) 1))))
 
+(defun emagent-client-test--answer (connection wire &optional result error)
+  "Answer the last request on WIRE of CONNECTION with RESULT or ERROR."
+  (emagent-test-feed (emagent-client-test-rpc connection)
+                     (append (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id))
+                             (if error (list :error error) (list :result result)))))
+
+(ert-deftest emagent-acp-client-reconnect-keeps-the-session ()
+  "Reconnect closes, then resumes with new MCP servers, on the same object.
+The system prompt is sent again.  The transcript and subscribers
+stay; new configOptions are absorbed."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (session (emagent-client-test-session connection wire))
+         (servers [(:type "http" :name "emagent-x" :url "https://x/mcp"
+                    :headers [(:name "Authorization" :value "Bearer t2")])])
+         (prompt '(:mode "append" :content [(:type "text" :text "Be brief.")]))
+         (states nil) (done nil))
+    (emagent-client-test-update connection '(:sessionUpdate "agent_message_chunk"
+                                             :content (:type "text" :text "hi\n")))
+    (emagent-acp-session-subscribe session (lambda (s _c) (push (emagent-acp-session-state s) states)))
+    (emagent-acp-session-reconnect session :mcp-servers servers :system-prompt prompt
+                                   :on-success (lambda (s) (setq done s)))
+    (should (emagent-acp-session-reconnectable-p session))
+    (should (eq (emagent-acp-session-state session) 'loading))
+    (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/close"))
+    (emagent-client-test--answer connection wire nil)
+    (let ((resume (emagent-test-wire-last wire)))
+      (should (equal (plist-get resume :method) "session/resume"))
+      (should (equal (emagent-acp-json-get resume :params :sessionId) "s1"))
+      (should (equal (emagent-acp-json-get resume :params :cwd) "/tmp/project"))
+      (should (equal (emagent-acp-json-get resume :params :mcpServers) servers))
+      (should (equal (emagent-acp-json-get resume :params :systemPrompt) prompt)))
+    (emagent-client-test--answer connection wire
+                                 '(:configOptions [(:id "m" :type "select" :currentValue "a")]))
+    (should (eq done session))
+    (should (eq (emagent-acp-session-state session) 'idle))
+    (should (memq 'idle states))
+    (should (equal (emagent-acp-session-config-options session)
+                   [(:id "m" :type "select" :currentValue "a")]))
+    (should (emagent-acp-session-transcript session))
+    (should (eq (gethash "s1" (emagent-acp-connection-sessions connection)) session))))
+
+(ert-deftest emagent-acp-client-reconnect-failures ()
+  "A failed close leaves the session idle; a failed resume closes it."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (session (emagent-client-test-session connection wire))
+         (errors nil))
+    (emagent-acp-session-reconnect session :on-error (lambda (e) (push e errors)))
+    (emagent-client-test--answer connection wire nil '(:code -32603 :message "no close"))
+    (should (eq (emagent-acp-session-state session) 'idle))
+    (should (equal (plist-get (car errors) :message) "no close"))
+    (emagent-acp-session-reconnect session :on-error (lambda (e) (push e errors)))
+    (emagent-client-test--answer connection wire nil)
+    (emagent-client-test--answer connection wire nil '(:code -32603 :message "no resume"))
+    (should (eq (emagent-acp-session-state session) 'closed))
+    (should (equal (plist-get (car errors) :message) "no resume"))
+    (should-not (emagent-acp-connection-session-list connection))))
+
+(ert-deftest emagent-acp-client-reconnect-after-close-stays-closed ()
+  "A session closed while its reconnect waits is not resumed or reopened."
+  (dolist (reply '((:result nil) (:error (:code -32603 :message "no close"))))
+    (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+           (session (emagent-client-test-session connection wire))
+           (errors nil))
+      (emagent-acp-session-reconnect session :on-error (lambda (e) (push e errors)))
+      (let ((id (plist-get (emagent-test-wire-last wire) :id)))
+        (emagent-acp-session-close session)
+        (emagent-test-feed (emagent-client-test-rpc connection)
+                           (append (list :jsonrpc "2.0" :id id) reply)))
+      (should (eq (emagent-acp-session-state session) 'closed))
+      (should-not (seq-find (lambda (m) (equal (plist-get m :method) "session/resume"))
+                            (emagent-test-wire-messages wire)))
+      (should-not (emagent-acp-connection-session-list connection))
+      (should (= (length errors) 1)))))
+
+(ert-deftest emagent-acp-client-reconnect-needs-close-and-resume ()
+  "Reconnect signals `emagent-acp-unsupported' without close or resume."
+  (pcase-dolist (caps '((:sessionCapabilities (:close nil))
+                        (:sessionCapabilities (:resume nil))))
+    (let* ((pair (emagent-client-test-connect :caps caps))
+           (session (emagent-client-test-session (car pair) (cdr pair))))
+      (should-not (emagent-acp-session-reconnectable-p session))
+      (should-error (emagent-acp-session-reconnect session) :type 'emagent-acp-unsupported)
+      (should (eq (emagent-acp-session-state session) 'idle)))))
+
 (ert-deftest emagent-acp-client-exit-closes-sessions ()
   "When the agent exits, sessions close and permissions are cancelled."
   (let* ((exited nil) (respond nil)

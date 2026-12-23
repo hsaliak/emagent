@@ -6,6 +6,7 @@
 | [[file:CONFORMANCE.org][CONFORMANCE.org]] | The standard-ACP-only profile: the rules, the agent matrix, and the accepted losses. |
 | [[file:ACP-CLIENT.org][ACP-CLIENT.org]] | Condensed ACP v1 reference for the client side, with the checklist of client requirements. |
 | [[file:emagent.org][emagent.org]] | The user manual. ~make manual~ builds it as Info. |
+| [[file:mcp.org][mcp.org]] | Remote MCP servers for every session: configuration, auth methods, OAuth login, tokens, troubleshooting. |
 | [[file:keybindings.org][keybindings.org]] | Keybindings cheat sheet across global, chat, menu, and auxiliary buffers. |
 | ~acp/~ | A copy of the ACP specification pages (~v1/~, ~v2/~, ~misc/~, ~llms.txt~). |
 | ~probes/~ | Recorded ACP traffic of real agents. The offline tests replay it. |

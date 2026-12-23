@@ -2,7 +2,8 @@
 
 In this walkthrough, you’ll open a chat for a project, ask a question
 about a file, save the conversation as Org, move between the chats
-of several projects, and run several agents in one project.
+of several projects, run several agents in one project, and give the
+agent an MCP server.
 
 * 1. Open a chat
 
@@ -274,7 +275,36 @@ copy of the project, such as a second Git checkout or a Git worktree.
 Emacs treats that copy as a separate project, so each agent gets its
 own chat and its own files.
 
-* 8. Change a key
+* 8. Give the agent an MCP server
+
+An MCP server gives the agent more tools. Set it up once in Emacs, and
+every new chat gets it. Sondahub runs a public test server with an
+OAuth login in your browser, so try it first:
+
+#+begin_src emacs-lisp
+(setq emagent-mcp-servers
+      '((sonda :url "https://api.sondahub.com/mcp/secure" :auth oauth2)))
+#+end_src
+
+1. Run =M-x emagent-mcp-login RET sonda=. Emacs shows the login URL
+   and asks before it opens your browser. Approve the login there.
+2. Open a new chat. ~C-c C-i~ lists =emagent-sonda= as logged in.
+3. Send:
+
+   #+begin_quote
+   Call the whoami tool of the emagent-sonda MCP server and show me
+   its result.
+   #+end_quote
+
+   The agent shows that it is authenticated, with the scopes and the
+   audience of its token.
+
+emagent refreshes the token for you. When it changes, open chats pick
+it up before their next prompt. Agy cannot use these servers, and the
+chat tells you so. [[file:docs/mcp.org][MCP servers]] covers other servers, API keys and
+troubleshooting.
+
+* 9. Change a key
 
 You can change the keys to suit you. Two examples:
 

@@ -44,6 +44,7 @@
 (require 'emagent-acp-fs)
 (require 'emagent-acp-terminal)
 (require 'emagent-agents)
+(require 'emagent-mcp)
 (require 'emagent-org)
 
 ;;;; Options
@@ -2494,38 +2495,95 @@ AUTHENTICATED.  The options in `emagent--session-options' of the
 view's buffer go to `emagent-acp-session-new'.  Then apply any
 `:config-options' from `emagent-agents', send a prompt that
 waited for the session (`emagent--pending-prompt'), and call
-`emagent--on-session' of the buffer, if any, with the view.
-Do nothing when VIEW's buffer is dead already: the chat was killed
-while the connection was starting."
+`emagent--on-session' of the buffer, if any, with the view.  The
+session gets the servers of `emagent-mcp-servers'.  Do nothing when
+VIEW's buffer is dead already: the chat was killed while the
+connection was starting."
   (when (buffer-live-p (emagent--view-buffer view))
-    (let ((connection (emagent--view-connection view)))
-      (apply
-       #'emagent-acp-session-new
-       connection (emagent--view-directory view)
-       :on-success (lambda (session)
-                     (let ((buffer (emagent--view-buffer view)))
-                       (if (not (buffer-live-p buffer))
-                           ;; The chat was killed while the agent made it.
-                           (emagent-acp-session-close session)
-                         (emagent--plist-put session :emagent-created t)
-                         (emagent--setup-session
-                          view session
-                          (lambda ()
-                            (emagent--flush-pending-prompt view)
-                            (when-let* ((function (buffer-local-value
-                                                   'emagent--on-session buffer)))
-                              (funcall function view)))))))
-       :on-error
-       (lambda (err)
-         (if (and (eql (plist-get err :code) emagent-acp-rpc-error-auth-required)
-                  (not authenticated)
-                  (> (length (emagent-acp-connection-auth-methods connection)) 0))
-             ;; Ask outside the drain of the transport.
-             (run-at-time 0 nil #'emagent--authenticate view)
-           (emagent--clear-pending-prompt view)
-           (emagent--note view (format "Session failed: %s" (emagent--error-text err)))))
-       (let ((options (buffer-local-value 'emagent--session-options (emagent--view-buffer view))))
-         (if (functionp options) (funcall options connection) options))))))
+    (emagent--resolve-mcp
+     view (lambda (resolution) (emagent--create-session view resolution authenticated)))))
+
+(defun emagent--resolve-mcp (view continue &optional gone)
+  "Resolve the MCP servers for a session of VIEW, then call CONTINUE.
+Show the notes of the resolution in VIEW and call CONTINUE with it.
+When VIEW's buffer died meanwhile, call GONE, if given, instead.
+See `emagent-mcp-resolve'."
+  (emagent-mcp-resolve
+   (emagent--view-connection view)
+   (lambda (resolution)
+     (if (not (buffer-live-p (emagent--view-buffer view)))
+         (when gone (funcall gone))
+       (dolist (note (plist-get resolution :notes))
+         (emagent--note view note))
+       (funcall continue resolution)))))
+
+(defun emagent--mcp-options (options resolution)
+  "Return the session OPTIONS with the MCP servers of RESOLUTION added."
+  (if (zerop (length (plist-get resolution :servers)))
+      options
+    ;; The first :mcp-servers wins in a keyword list.
+    (append (list :mcp-servers (emagent--mcp-servers (plist-get options :mcp-servers) resolution))
+            options)))
+
+(defun emagent--mcp-servers (extra resolution)
+  "Return the `mcpServers' vector: the servers EXTRA, then those of RESOLUTION."
+  (vconcat extra (plist-get resolution :servers)))
+
+(defun emagent--remember-mcp (session resolution options)
+  "Keep RESOLUTION on SESSION, with what a reconnect needs of OPTIONS.
+OPTIONS are the session options it was opened with: a reconnect
+sends their `:mcp-servers' and `:system-prompt' again."
+  (emagent--plist-put session :emagent-mcp
+                      (append (list :extra (plist-get options :mcp-servers)
+                                    :system-prompt (plist-get options :system-prompt))
+                              resolution)))
+
+(defun emagent--create-session (view resolution authenticated)
+  "Create the session of VIEW with the MCP servers of RESOLUTION.
+AUTHENTICATED is as in `emagent--new-session'."
+  (condition-case err
+      (emagent--request-session view resolution authenticated)
+    ;; From a timer, a signal would only reach *Messages*.
+    (error (emagent--session-failed view (error-message-string err)))))
+
+(defun emagent--request-session (view resolution authenticated)
+  "Send the `session/new' of VIEW with the servers of RESOLUTION.
+AUTHENTICATED is as in `emagent--create-session'."
+  (let* ((connection (emagent--view-connection view))
+         (options (let ((options (buffer-local-value 'emagent--session-options
+                                                     (emagent--view-buffer view))))
+                    (if (functionp options) (funcall options connection) options))))
+    (apply
+     #'emagent-acp-session-new
+     connection (emagent--view-directory view)
+     :on-success (lambda (session)
+                   (let ((buffer (emagent--view-buffer view)))
+                     (if (not (buffer-live-p buffer))
+                         ;; The chat was killed while the agent made it.
+                         (emagent-acp-session-close session)
+                       (emagent--plist-put session :emagent-created t)
+                       (emagent--remember-mcp session resolution options)
+                       (emagent--setup-session
+                        view session
+                        (lambda ()
+                          (emagent--flush-pending-prompt view)
+                          (when-let* ((function (buffer-local-value
+                                                 'emagent--on-session buffer)))
+                            (funcall function view)))))))
+     :on-error
+     (lambda (err)
+       (if (and (eql (plist-get err :code) emagent-acp-rpc-error-auth-required)
+                (not authenticated)
+                (> (length (emagent-acp-connection-auth-methods connection)) 0))
+           ;; Ask outside the drain of the transport.
+           (run-at-time 0 nil #'emagent--authenticate view)
+         (emagent--session-failed view (emagent--error-text err))))
+     (emagent--mcp-options options resolution))))
+
+(defun emagent--session-failed (view reason)
+  "Note in VIEW that its session could not start, because of REASON."
+  (emagent--clear-pending-prompt view)
+  (emagent--note view (format "Session failed: %s" reason)))
 
 (defun emagent--authenticate (view)
   "Ask for an auth method of the connection of VIEW, then retry."
@@ -2758,8 +2816,6 @@ With WINDOW, replace VIEW there when the selected session is ready."
 Load when the agent can, else resume.  With WINDOW, replace VIEW
 there when the session is ready; else show the new chat now."
   (let* ((connection (emagent--view-connection view))
-         (id (plist-get info :sessionId))
-         (load (emagent-acp-agent-capability connection :loadSession))
          (new (emagent--make-view connection directory))
          (title (emagent-acp-json-value (plist-get info :title)))
          (attach (lambda (session)
@@ -2768,9 +2824,26 @@ there when the session is ready; else show the new chat now."
                    (when (and title (not (emagent-acp-session-title session)))
                      (setf (emagent-acp-session-title session) title))
                    (emagent--attach new session))))
+    (emagent--resolve-mcp
+     new (lambda (resolution)
+           (condition-case err
+               (emagent--reopen-session view new info directory window attach resolution)
+             ;; From a timer, a signal would only reach *Messages*.
+             (error (emagent--saved-session-failed new window (error-message-string err))))))
+    (unless window
+      (pop-to-buffer (emagent--view-buffer new)))))
+
+(defun emagent--reopen-session (view new info directory window attach resolution)
+  "Load or resume the session of INFO in DIRECTORY into the view NEW.
+VIEW, WINDOW and ATTACH are as in `emagent--open-saved-session'; the
+session gets the MCP servers of RESOLUTION."
+  (let* ((connection (emagent--view-connection new))
+         (load (emagent-acp-agent-capability connection :loadSession)))
     (apply (if load #'emagent-acp-session-load #'emagent-acp-session-resume)
-           connection id directory
+           connection (plist-get info :sessionId) directory
+           :mcp-servers (plist-get resolution :servers)
            :on-success (lambda (session)
+                         (emagent--remember-mcp session resolution nil)
                          (let ((target (emagent--view-buffer new)))
                            (when (buffer-live-p target)
                              (unless load (funcall attach session))
@@ -2781,9 +2854,7 @@ there when the session is ready; else show the new chat now."
                        (emagent--saved-session-failed
                         new window (format "%s failed: %s" (if load "Load" "Resume")
                                            (emagent--error-text err))))
-           (when load (list :on-subscribe attach)))
-    (unless window
-      (pop-to-buffer (emagent--view-buffer new)))))
+           (when load (list :on-subscribe attach)))))
 
 (defun emagent--saved-session-failed (view window reason)
   "Report REASON, why the session of VIEW failed to load or resume.
@@ -2878,22 +2949,85 @@ Unless NO-HISTORY, add TEXT to the prompt history.  With
 not started yet creates one first and sends TEXT when it is ready."
   (let ((session (emagent--view-session view)))
     (cond
-     (session (emagent--send-prompt view session text no-history))
+     (session (emagent--send-with-fresh-mcp view session text no-history))
      (emagent-create-session-on-first-prompt (emagent--queue-first-prompt view text no-history))
      (t (user-error "The session is not ready yet")))))
+
+(defun emagent--check-sendable (session)
+  "Signal a `user-error' unless SESSION can take a prompt now."
+  (when (emagent--plist session :emagent-configuring)
+    (user-error "The session is configuring; send again in a moment"))
+  (unless (eq (emagent-acp-session-state session) 'idle)
+    (user-error "The agent is busy (%s); C-c C-k cancels"
+                (emagent-acp-session-state session))))
+
+(defun emagent--send-with-fresh-mcp (view session text no-history)
+  "Send TEXT as a prompt of SESSION in VIEW, after renewing MCP credentials.
+When the OAuth tokens behind SESSION changed or expire soon
+\=(`emagent-mcp-stale-p'), reconnect SESSION with fresh ones first,
+where the agent can close and resume sessions; else say once that
+a new chat renews them.  NO-HISTORY is as in `emagent-send-text'."
+  (let ((resolution (emagent--plist session :emagent-mcp)))
+    (cond
+     ((not (and resolution (emagent-mcp-stale-p resolution)))
+      (emagent--send-prompt view session text no-history))
+     ((emagent-acp-session-reconnectable-p session)
+      (emagent--check-sendable session)
+      (emagent--reconnect-mcp
+       view session text
+       (lambda () (emagent--send-prompt view session text no-history))))
+     (t
+      (unless (plist-get resolution :warned)
+        (emagent--plist-put session :emagent-mcp (plist-put resolution :warned t))
+        (emagent--note view "MCP credentials changed or expired; a new chat or agent renews them"))
+      (emagent--send-prompt view session text no-history)))))
+
+(defun emagent--reconnect-mcp (view session text send)
+  "Reconnect SESSION of VIEW with fresh MCP servers, then call SEND.
+Block other prompts meanwhile.  When the resolution brings no new
+token (a refresh failed), just call SEND.  When the reconnect fails,
+put TEXT, the prompt that SEND would send, back into an empty input."
+  (let* ((old (emagent--plist session :emagent-mcp))
+         (extra (plist-get old :extra))
+         (fail (lambda (message)
+                 (emagent--plist-put session :emagent-configuring nil)
+                 (emagent--note view (format "MCP reconnect failed, prompt not sent: %s" message))
+                 (when (and (buffer-live-p (emagent--view-buffer view))
+                            (string-empty-p (string-trim (emagent--input view))))
+                   (let ((inhibit-read-only t)) (emagent--set-input view text)))))
+         (done (lambda (resolution)
+                 (emagent--plist-put session :emagent-configuring nil)
+                 (emagent--remember-mcp session resolution
+                                        (list :mcp-servers extra
+                                              :system-prompt (plist-get old :system-prompt)))
+                 (condition-case err
+                     (funcall send)
+                   (user-error (funcall fail (error-message-string err)))))))
+    (emagent--plist-put session :emagent-configuring t)
+    (emagent--resolve-mcp
+     view
+     (lambda (resolution)
+       (if (equal (plist-get resolution :tokens) (plist-get old :tokens))
+           (funcall done resolution)
+         (emagent--note view "Reconnecting MCP servers…")
+         (condition-case err
+             (emagent-acp-session-reconnect
+              session :mcp-servers (emagent--mcp-servers extra resolution)
+              :system-prompt (plist-get old :system-prompt)
+              :on-success (lambda (_) (funcall done resolution))
+              :on-error (lambda (err) (funcall fail (emagent--error-text err))))
+           (error (funcall fail (error-message-string err))))))
+     ;; The chat that sent the prompt is gone: let other views prompt.
+     (lambda () (emagent--plist-put session :emagent-configuring nil)))))
 
 (defun emagent--send-prompt (view session text no-history)
   "Send TEXT as a prompt of SESSION in VIEW.
 NO-HISTORY is as in `emagent-send-text'."
-  (when (emagent--plist session :emagent-configuring)
-    (user-error "The session is configuring; send again in a moment"))
+  (emagent--check-sendable session)
   (let* ((connection (emagent-acp-session-connection session))
          (blocks (cons (emagent-acp-text-block text)
                        (mapcar (lambda (item) (emagent--attachment-block connection item))
                                (reverse (emagent--view-attachments view))))))
-    (unless (eq (emagent-acp-session-state session) 'idle)
-      (user-error "The agent is busy (%s); C-c C-k cancels"
-                  (emagent-acp-session-state session)))
     (emagent-acp-prompt
      session blocks
      :on-error (lambda (_session err)

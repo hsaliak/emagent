@@ -81,6 +81,7 @@ does not show.
 | Capabilities | standard | standard | standard, plus snake_case copies (ignored) |
 | Non-standard notifications | ~_auth/status_update~, ~auth/status_update~ (ignored) | the same | none |
 | ~fs/*~ and ~terminal/*~ calls to the client | none seen | none seen (it shows its own terminal ids) | none seen |
+| HTTP MCP servers in ~mcpServers~ (probe of 2026-12-23, Claude 0.117.1-preview.3, Codex 2.13.1-preview.17) | standard. ~headers~ are sent on every MCP request after ~session/new~, ~session/close~ plus ~session/resume~, and ~session/load~ in a new process. Each call uses the headers it was given, so no stale value is kept. Headers are not written to its session files. | the same | not advertised (~mcpCapabilities~ absent): stdio only |
 
 ** Known losses that we accept
 

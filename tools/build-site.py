@@ -44,6 +44,7 @@ GUIDES = [
     ("TUTORIAL.org", "tutorial.html", "Tutorial", "Your first chat"),
     ("docs/emagent.org", "manual.html", "Manual", "User manual"),
     ("docs/keybindings.org", "keybindings.html", "Keybindings", "Keybindings"),
+    ("docs/mcp.org", "mcp.html", "MCP servers", "MCP servers"),
     ("CHANGELOG.org", "changelog.html", "Changelog", "Changelog"),
 ]
 

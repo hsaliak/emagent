@@ -29,6 +29,8 @@ contributors are in ~/AGENTS.md~. The protocol rules are in
  |                      names an agent)                        |
  |   emagent-review.el  diff review, transcript, side panes    |
  |   emagent-refine.el  refine and region chat                 |
+ |   emagent-mcp.el     remote MCP servers for sessions        |
+ |   emagent-oauth.el   OAuth login and token store for them   |
  +------------------------------+------------------------------+
                                 | public API only (no `--` names)
  +------------------------------v------------------------------+
@@ -339,6 +341,18 @@ synchronous helpers of the tests.
   the agent worked, the result goes to a separate buffer.
 - *Agent registry* (~emagent-agents.el~): command, arguments and
   environment of each agent. Nothing else in the code names an agent.
+- *MCP servers* (~emagent-mcp.el~, ~emagent-oauth.el~): one async
+  resolver turns ~emagent-mcp-servers~ into the ACP ~mcpServers~ of
+  ~session/new~, ~session/load~ and ~session/resume~, on agents that
+  advertise ~mcpCapabilities.http~. It refreshes expired OAuth tokens
+  first. The session keeps the resolution. Before a prompt, a stale
+  token (changed, or expiring with a refresh token) reconnects the idle
+  session through ~emagent-acp-session-reconnect~ (~session/close~,
+  then ~session/resume~ on the same session object), where the agent
+  advertises both. The OAuth login uses only Emacs built-ins:
+  ~url-retrieve~ with ~gnutls-verify-error~, a loopback
+  ~make-network-process~ server, ~secure-hash~ over several ~(random t)~
+  reseeds, and a GnuPG plstore.
 
 * 8. Extension points
 
@@ -387,6 +401,12 @@ Agent content is *untrusted*.
   redacts ~authMethods~ (keeping ~id~, ~name~, ~type~), the values of ~env~
   and ~headers~, the home directory, the temporary directory and the login
   name.
+- MCP OAuth: agents get only access tokens, bound to their server by a
+  resource indicator. Refresh tokens and client secrets stay in the
+  encrypted store. TLS certificates are verified without a question.
+  The browser opens only after the user confirms the authorization host,
+  and the loopback redirect needs the current ~state~. Only the global
+  value of ~emagent-mcp-servers~ is read.
 
 * 10. Performance budget
 
