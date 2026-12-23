@@ -126,7 +126,8 @@ CALLBACK is always called."
                             (funcall callback (emagent-mcp--resolution results)))))))
          (condition-case err
              (emagent-mcp--resolve-server (car server) (cdr server) finish)
-           (error
+           ;; A quit, say at a passphrase prompt, leaves the server out too.
+           ((error quit)
             ;; An error after FINISH ran comes from CALLBACK: pass it on.
             (if done
                 (signal (car err) (cdr err))

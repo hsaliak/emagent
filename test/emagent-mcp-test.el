@@ -474,6 +474,13 @@ A function gets the form or JSON body and returns (STATUS JSON).")
                       (progn (emagent-oauth-login emagent-mcp-test--url) nil)
                     (error err))))))
 
+(ert-deftest emagent-mcp-resolve-survives-a-quit ()
+  "A quit at a credential prompt leaves the server out; the callback still runs."
+  (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2))
+    (cl-letf (((symbol-function 'emagent-oauth-token) (lambda (_) (signal 'quit nil))))
+      (should (equal (plist-get (emagent-mcp-test--resolve) :notes)
+                     '("emagent-docs left out: Quit"))))))
+
 (ert-deftest emagent-mcp-resolve-survives-a-signal ()
   "A server whose resolution signals is left out; the callback still runs."
   (emagent-mcp-test-with `((good :url ,emagent-mcp-test--url) (bad :url ,emagent-mcp-test--url))
@@ -641,6 +648,47 @@ The outcome lands in `:result', updated in place."
                                           (emagent-mcp-test--param (plist-get login :url) "state")))
       (should (equal (plist-get login :result)
                      '(error "The login was refused: access_denied"))))))
+
+(defun emagent-mcp-test--free-port ()
+  "Return a port on 127.0.0.1 that is free now."
+  (let* ((probe (make-network-process :name "emagent-mcp-test-port" :server t
+                                      :host "127.0.0.1" :service t :family 'ipv4))
+         (port (process-contact probe :service)))
+    (delete-process probe)
+    port))
+
+(ert-deftest emagent-oauth-login-keeps-the-callback-port ()
+  "A registered client gets the :callback-port; a cached one on another port is not used."
+  (skip-unless (emagent-mcp-test--can-listen-p))
+  (emagent-mcp-test-with nil
+    (setq emagent-mcp-test--routes
+          (append `((("POST" . "https://auth.example.com/register") 201 (:client_id "dyn")))
+                  (emagent-mcp-test--discovery)))
+    (puthash (concat "client " emagent-mcp-test--issuer) '(:client-id "old" :port 1)
+             emagent-oauth--entries)
+    (let* ((port (emagent-mcp-test--free-port))
+           (login (emagent-mcp-test--login :callback-port port))
+           (url (plist-get login :url)))
+      (should (equal (emagent-mcp-test--param url "redirect_uri")
+                     (format "http://127.0.0.1:%d/callback" port)))
+      (should (equal (emagent-mcp-test--param url "client_id") "dyn"))
+      (should (eql (plist-get (emagent-oauth--entry (concat "client " emagent-mcp-test--issuer))
+                              :port)
+                   port)))))
+
+(ert-deftest emagent-oauth-login-callback-port-taken ()
+  "A taken :callback-port fails the login instead of using another port."
+  (skip-unless (emagent-mcp-test--can-listen-p))
+  (emagent-mcp-test-with nil
+    (setq emagent-mcp-test--routes (emagent-mcp-test--discovery))
+    (let* ((busy (make-network-process :name "emagent-mcp-test-busy" :server t
+                                       :host "127.0.0.1" :service t :family 'ipv4)))
+      (unwind-protect
+          (should (equal (plist-get (emagent-mcp-test--login
+                                     :callback-port (process-contact busy :service))
+                                    :result)
+                         '(error "Cannot listen on 127.0.0.1 for the login redirect")))
+        (delete-process busy)))))
 
 (ert-deftest emagent-oauth-login-needs-a-client ()
   "Without registration and a configured client id, the login says what to set."

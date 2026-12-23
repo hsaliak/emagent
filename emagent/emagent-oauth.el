@@ -478,7 +478,7 @@ token is nil when the request failed."
 (cl-defstruct (emagent-oauth--login (:constructor emagent-oauth--login-make)
                                     (:copier nil))
   "One browser login in progress."
-  resource metadata client scopes listener redirect-uri
+  resource metadata client port scopes listener redirect-uri
   verifier state timer on-success on-error done)
 
 (cl-defun emagent-oauth-login (resource &key client-id callback-port scopes
@@ -503,7 +503,7 @@ default ON-ERROR shows the message."
      (emagent-oauth--begin
       (emagent-oauth--login-make
        :resource resource :metadata metadata
-       :client (and client-id (list :client-id client-id :port callback-port))
+       :client (and client-id (list :client-id client-id)) :port callback-port
        :scopes (if scopes (string-join scopes " ") (plist-get metadata :scopes))
        :on-success on-success :on-error on-error)))
    on-error))
@@ -523,14 +523,18 @@ default ON-ERROR shows the message."
     (delete-process (emagent-oauth--login-listener login))))
 
 (defun emagent-oauth--begin (login)
-  "Choose the client of LOGIN, start its listener and authorize."
+  "Choose the client of LOGIN, start its listener and authorize.
+A cached client is used only when it was registered on the port
+that LOGIN asks for, if any."
   (let* ((metadata (emagent-oauth--login-metadata login))
-         (issuer (plist-get metadata :issuer))
+         (port (emagent-oauth--login-port login))
          (configured (emagent-oauth--login-client login))
-         (cached (unless configured (emagent-oauth--entry (emagent-oauth--client-key issuer))))
-         (listener (emagent-oauth--listen
-                    login (plist-get (or configured cached) :port))))
-    (when (and (not listener) cached)
+         (cached (unless configured
+                   (let ((client (emagent-oauth--entry (emagent-oauth--client-key
+                                                        (plist-get metadata :issuer)))))
+                     (and (or (not port) (eql port (plist-get client :port))) client))))
+         (listener (emagent-oauth--listen login (or port (plist-get cached :port)))))
+    (when (and (not listener) cached (not port))
       ;; The cached client's port is taken: register a new client.
       (setq cached nil
             listener (emagent-oauth--listen login nil)))
