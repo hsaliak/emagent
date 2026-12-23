@@ -49,9 +49,16 @@ GUIDES = [
 ]
 
 
+def heading_id(title):
+    """Return the id that pandoc gives a heading with TITLE."""
+    slug = re.sub(r"[^\w\s.-]", "", title.lower()).strip()
+    return re.sub(r"\s+", "-", slug)
+
+
 def web_links(org, video):
     """Adapt Org links for the flat Pages directory without editing the sources."""
-    org = org.replace("[[*Agents][", "[[#agents][")
+    # Pandoc's Org reader leaves [[*Heading]] links unresolved.
+    org = re.sub(r"\[\[\*([^]]+)\]\[", lambda m: f"[[#{heading_id(m.group(1))}][", org)
     for section in ("Install", "Agents"):
         org = org.replace(f"[[file:README.org][{section}]]",
                           f"[[file:readme.html#{section.lower()}][{section}]]")
