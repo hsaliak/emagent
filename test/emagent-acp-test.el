@@ -669,6 +669,40 @@ stay; new configOptions are absorbed."
       (should-not (emagent-acp-connection-session-list connection))
       (should (= (length errors) 1)))))
 
+(ert-deftest emagent-acp-client-reconnect-closed-during-resume ()
+  "A session closed while the resume of its reconnect waits stays closed."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (session (emagent-client-test-session connection wire))
+         (results nil))
+    (emagent-acp-session-reconnect session
+                                   :on-success (lambda (_) (push 'ok results))
+                                   :on-error (lambda (_) (push 'error results)))
+    (emagent-client-test--answer connection wire)
+    (let ((resume (emagent-test-wire-last wire)))
+      (should (equal (plist-get resume :method) "session/resume"))
+      (emagent-acp-session-close session)
+      (emagent-test-feed (emagent-client-test-rpc connection)
+                         (list :jsonrpc "2.0" :id (plist-get resume :id) :result nil)))
+    (should (eq (emagent-acp-session-state session) 'closed))
+    (should-not (emagent-acp-connection-session-list connection))
+    (should (equal results '(error)))))
+
+(ert-deftest emagent-acp-client-load-closed-meanwhile ()
+  "A session closed while its load waits is not brought back by the reply."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (session nil) (results nil))
+    (emagent-acp-session-load connection "old" "/tmp/p"
+                              :on-subscribe (lambda (s) (setq session s))
+                              :on-success (lambda (_) (push 'ok results))
+                              :on-error (lambda (_) (push 'error results)))
+    (let ((load (emagent-test-wire-last wire)))
+      (emagent-acp-session-close session)
+      (emagent-test-feed (emagent-client-test-rpc connection)
+                         (list :jsonrpc "2.0" :id (plist-get load :id) :result nil)))
+    (should (eq (emagent-acp-session-state session) 'closed))
+    (should-not (emagent-acp-connection-session-list connection))
+    (should (equal results '(error)))))
+
 (ert-deftest emagent-acp-client-reconnect-needs-close-and-resume ()
   "Reconnect signals `emagent-acp-unsupported' without close or resume."
   (pcase-dolist (caps '((:sessionCapabilities (:close nil))

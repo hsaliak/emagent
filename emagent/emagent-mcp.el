@@ -131,10 +131,18 @@ CALLBACK is always called."
             ;; An error after FINISH ran comes from CALLBACK: pass it on.
             (if done
                 (signal (car err) (cdr err))
-              (funcall finish (list :note (format "%s left out: %s"
-                                                  (emagent-mcp--wire-name (car server))
-                                                  (error-message-string err)))))))))
+              (funcall finish (emagent-mcp--left-out server err)))))))
      servers)))
+
+(defun emagent-mcp--left-out (server err)
+  "Return the result of SERVER, an entry of `emagent-mcp-servers', for ERR.
+An OAuth server keeps its URL, so a later login reconnects the
+session."
+  (let ((plist (cdr server)))
+    (append (list :note (format "%s left out: %s" (emagent-mcp--wire-name (car server))
+                                (error-message-string err)))
+            (when (emagent-mcp--oauth-p plist)
+              (list :token (cons (plist-get plist :url) nil))))))
 
 (defun emagent-mcp--resolution (results)
   "Combine the per-server RESULTS into a resolution plist."

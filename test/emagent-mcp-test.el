@@ -478,8 +478,31 @@ A function gets the form or JSON body and returns (STATUS JSON).")
   "A quit at a credential prompt leaves the server out; the callback still runs."
   (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2))
     (cl-letf (((symbol-function 'emagent-oauth-token) (lambda (_) (signal 'quit nil))))
-      (should (equal (plist-get (emagent-mcp-test--resolve) :notes)
-                     '("emagent-docs left out: Quit"))))))
+      (let ((resolution (emagent-mcp-test--resolve)))
+        (should (equal (plist-get resolution :notes) '("emagent-docs left out: Quit")))
+        ;; The URL is kept, so a later login is noticed.
+        (should (equal (plist-get resolution :tokens) `((,emagent-mcp-test--url))))))))
+
+(ert-deftest emagent-mcp-store-quit-keeps-tracking ()
+  "A quit at the store passphrase leaves the server out until a login reconnects."
+  (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2))
+    (setq emagent-oauth--entries nil)
+    (let ((emagent-oauth-store-file (make-temp-file "emagent-store"))
+          (asked 0) resolution)
+      (unwind-protect
+          (cl-letf (((symbol-function 'emagent-oauth--open)
+                     (lambda () (cl-incf asked) (signal 'quit nil))))
+            (let ((inhibit-message t))
+              (setq resolution (emagent-mcp-test--resolve)))
+            (should (string-search "not logged in" (car (plist-get resolution :notes))))
+            (should (equal (plist-get resolution :tokens) `((,emagent-mcp-test--url))))
+            ;; No new passphrase prompt before each turn.
+            (should-not (emagent-mcp-stale-p resolution))
+            (should (= asked 1))
+            ;; A login stores a token: the chat sees that it is stale.
+            (emagent-mcp-test--store-token :access-token "AT1")
+            (should (emagent-mcp-stale-p resolution)))
+        (delete-file emagent-oauth-store-file)))))
 
 (ert-deftest emagent-mcp-resolve-survives-a-signal ()
   "A server whose resolution signals is left out; the callback still runs."

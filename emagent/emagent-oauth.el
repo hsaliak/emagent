@@ -289,7 +289,8 @@ there are no entries until the next login.  It reads the file again."
                   (when (file-exists-p emagent-oauth-store-file)
                     (dolist (entry (plstore-find (emagent-oauth--open) nil))
                       (puthash (car entry) (cdr entry) table)))
-                (error
+                ;; A quit at the passphrase prompt counts as unreadable too.
+                ((error quit)
                  (emagent-oauth--close)
                  (setq emagent-oauth--unreadable t)
                  (message "Cannot read %s: %s; M-x emagent-mcp-login reads it again"
