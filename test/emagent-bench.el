@@ -19,6 +19,13 @@
 (require 'emagent-acp-terminal)
 (require 'emagent)
 
+(defconst emagent-bench-pause-limit 0.025
+  "Longest call, in seconds, allowed in any phase of a benchmark.
+GC time counts, and Emacs cannot interrupt a collection.  In batch,
+one GC inside a run takes 14-24 ms, so the earlier 15 ms limit failed
+on GC alone while the work in the same call took about 0.1 ms.  See
+docs/benchmarks.org.")
+
 (defvar emagent-bench--results nil
   "Pass or fail for each benchmark.")
 
@@ -169,7 +176,7 @@ Preserve all timers and buffers that existed before the workload."
     (emagent-bench--report
      "dispatch: route 10k messages"
      (emagent-bench--measure (emagent-bench--timed-drains rpc))
-     0.050 0.015)
+     0.050 emagent-bench-pause-limit)
     (cl-assert (= count 10000))))
 
 (defun emagent-bench-stream-1mb ()
@@ -191,7 +198,7 @@ Preserve all timers and buffers that existed before the workload."
            (emagent-bench--receive rpc read)
            (when (emagent-acp-rpc-timer rpc)
              (emagent-bench--timed-drains rpc)))))
-     2.0 0.015)))
+     2.0 emagent-bench-pause-limit)))
 
 (defun emagent-bench-tool-calls-500 ()
   "Exercise the client reducer with 500 tools.
@@ -225,7 +232,7 @@ Send a tool call and three updates per tool."
      (emagent-bench--measure
        (dolist (line lines) (emagent-bench--receive rpc line))
        (emagent-bench--timed-drains rpc))
-     0.200 0.015)
+     0.200 emagent-bench-pause-limit)
     (cl-assert (= (hash-table-count (emagent-acp-session-tool-calls session)) 500))))
 
 (defun emagent-bench-sessions-8 ()
@@ -250,7 +257,7 @@ Send a tool call and three updates per tool."
            (emagent-bench--receive rpc read)
            (when (emagent-acp-rpc-timer rpc)
              (emagent-bench--timed-drains rpc))))
-       0.500 0.015))))
+       0.500 emagent-bench-pause-limit))))
 
 (defun emagent-bench-terminal-10mb ()
   "Append 10 MB of terminal output 4 KB at a time with a 1 MB limit."
@@ -261,7 +268,7 @@ Send a tool call and three updates per tool."
      (emagent-bench--measure
        (dotimes (_ 2560)
          (emagent-bench--time 'append (emagent-acp-terminal--append terminal read))))
-     1.0 0.015)
+     1.0 emagent-bench-pause-limit)
     (cl-assert (<= (emagent-acp-terminal-bytes terminal) (* 1024 1024)))))
 
 (defun emagent-bench--chat (rpc connection id)
@@ -338,7 +345,7 @@ The default is one, a stress case that forces frequent Org edits."
      "ui: 1 MB Markdown, 4 KB chunks, Org buffer"
      (emagent-bench--measure
        (emagent-bench--run-ui rpc (list view) reads))
-     0.250 0.015)
+     0.250 emagent-bench-pause-limit)
     (with-current-buffer (emagent--view-buffer view)
       (cl-assert (> (buffer-size) (* 1000 1000))))
     (emagent-bench--kill (list view))))
@@ -372,7 +379,7 @@ Send a tool call and two updates per tool."
        "ui: 500 tool calls, 3 notifications each"
        (emagent-bench--measure
          (emagent-bench--run-ui rpc (list view) reads))
-       0.200 0.015))
+       0.200 emagent-bench-pause-limit))
     (with-current-buffer (emagent--view-buffer view)
       (cl-assert (= 500 (how-many "^\\*\\* ✓ Run command" (point-min) (point-max)))))
     (emagent-bench--kill (list view))))
@@ -396,7 +403,7 @@ Render after every CADENCE transport reads, defaulting to one."
        (format "ui: 8 chats, %d × 4 KB per render cycle" reads-per-render)
        (emagent-bench--measure
          (emagent-bench--run-ui rpc views reads reads-per-render))
-       1.0 0.015))
+       1.0 emagent-bench-pause-limit))
     (let ((org (emagent-org-convert-string (emagent-org-converter-make) line)))
       (cl-mapc
        (lambda (id view)
@@ -427,7 +434,7 @@ Render after every CADENCE transport reads, defaulting to one."
            "ui: 1 MB into a visible window (input in view)"
            (emagent-bench--measure
              (emagent-bench--run-ui rpc (list view) reads))
-           0.250 0.015))
+           0.250 emagent-bench-pause-limit))
       (set-window-buffer window old)
       (emagent-bench--kill (list view)))))
 
@@ -442,7 +449,7 @@ Render after every CADENCE transport reads, defaulting to one."
      (emagent-bench--measure
        (dotimes (_ 8)
          (emagent-bench--run-ui rpc (list view) reads)))
-     1.5 0.020)
+     1.5 emagent-bench-pause-limit)
     (with-current-buffer (emagent--view-buffer view)
       (cl-assert (< (buffer-size) 560000))
       (cl-assert (> (emagent--view-trimmed view) (* 7 1024 1024))))

@@ -422,8 +422,8 @@ Agent content is *untrusted*.
 ~make bench~ replays recorded and generated traffic through the real
 filter, drain and render path. Targets: 10k small messages in the filter
 under 50 ms; 1 MB of agent text in 4 KB chunks under 250 ms with no drain
-over 15 ms; 500 tool calls with 3 updates each under 200 ms; 8 sessions
-streaming at once with no drain over 15 ms. A change to the filter, the
+over 25 ms; 500 tool calls with 3 updates each under 200 ms; 8 sessions
+streaming at once with no drain over 25 ms. A change to the filter, the
 drain or the render path needs a before-and-after run.
 
 The benchmark reports wall-clock peaks, the GC time within each peak,

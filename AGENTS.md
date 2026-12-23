@@ -104,9 +104,9 @@ through the real filter, dispatch, and render path, and reports
 | Benchmark | Target |
 |---|---|
 | Parse and queue 10k small messages (filter only) | < 50 ms |
-| Stream 1 MB of agent text in 4 KB chunks into an Org chat buffer | < 250 ms total, no drain > 15 ms |
+| Stream 1 MB of agent text in 4 KB chunks into an Org chat buffer | < 250 ms total, no drain > 25 ms |
 | 500 tool calls, each with 3 updates | < 200 ms |
-| 8 concurrent sessions streaming at the same time | no drain > 15 ms |
+| 8 concurrent sessions streaming at the same time | no drain > 25 ms |
 
 A change to the filter, the dispatch, or the rendering must include a
 `make bench` run before and after, and the result in the MR description. A

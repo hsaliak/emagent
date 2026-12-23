@@ -4,6 +4,9 @@ Notable changes to ~emagent~ and ~emagent-acp~.
 
 * 2026-12-23
 
+- Raise the pause limit of ~make bench~ to 25 ms in every benchmark.
+  GC still counts: one batch GC inside a run takes 14-24 ms, so the
+  15 ms limit failed on GC alone.  See =docs/benchmarks.org=.
 - Add ~emagent-mcp-servers~: remote (HTTP) MCP servers that every
   chat session gets in the ACP ~mcpServers~ of ~session/new~,
   ~session/load~ and ~session/resume~, on agents that advertise
