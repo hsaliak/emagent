@@ -256,6 +256,7 @@ expires soon and a refresh may still work."
 ;;;###autoload
 (defun emagent-mcp-login (name)
   "Log in to the MCP server NAME of `emagent-mcp-servers' in the browser.
+In a terminal, copy the URL from the MCP login buffer.
 Open chats use the new token from their next prompt."
   (interactive (list (emagent-mcp--read-server "Log in to MCP server: ")))
   (let* ((plist (emagent-mcp--server name))

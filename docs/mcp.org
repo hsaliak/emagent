@@ -128,15 +128,21 @@ has these options:
 1. finds the server's authorization server;
 2. registers emagent as a client, or uses ~:client-id~.  A registered
    client is remembered for the next login;
-3. shows the authorization URL in the echo area and asks before it
-   opens your browser.  The question names the host;
+3. shows a copyable URL in a terminal or asks before opening your
+   browser in a graphical frame;
 4. waits on =127.0.0.1= for the redirect, and checks its ~state~;
 5. exchanges the code for tokens and stores them.
 
-The redirect goes to =127.0.0.1=, so the browser must run on the same
-machine as Emacs.  When Emacs runs elsewhere (over SSH, say), forward
-the port, set ~:callback-port~ to keep it fixed, and open the URL
-from the echo area (or =*Messages*=) in your local browser.
+In terminal Emacs, the =*emagent MCP login*= buffer shows the full URL.
+Press =RET= on =Copy URL= to copy it to the Emacs kill ring.  If your
+terminal does not share the local clipboard, use the terminal's own
+selection and copy command.  The buffer closes on redirect, cancellation
+or timeout.
+
+The browser redirects to =127.0.0.1=.  If Emacs runs over SSH, run the
+forwarding command shown in the buffer on the browser machine first.
+Replace =HOST= with your SSH destination and keep the tunnel open until
+login completes.  Set ~:callback-port~ if you prefer a fixed port.
 
 =M-x emagent-mcp-logout= forgets the tokens of a server.
 

@@ -4,6 +4,9 @@ Notable changes to ~emagent~ and ~emagent-acp~.
 
 * 2026-12-24
 
+- Show a copyable authorization URL and SSH forwarding instructions in
+  terminal Emacs when running ~emagent-mcp-login~.  The same buffer
+  opens if launching the graphical browser signals an error.
 - Wait for pending configuration changes before reconnecting for new
   MCP credentials. Restore the active model, other options and legacy
   mode using the settings the agent reports during resume. If a change
