@@ -782,6 +782,39 @@ stay; new configOptions are absorbed."
                            (emagent-acp-session-transcript s))
                    '((agent "ab" 0) (thought "t" 0) (agent "c" 0) (agent "d" 1))))))
 
+(ert-deftest emagent-acp-session-coalesces-chunks-on-close ()
+  "Closing a multi-chunk message coalesces its chunks into one string."
+  (let ((s (emagent-client-test--session)))
+    (dolist (part '("hello" " " "world"))
+      (emagent-acp-session-apply
+       s (list :sessionUpdate "agent_message_chunk"
+               :content (list :type "text" :text part))))
+    (let ((first (car (emagent-acp-session-entries s))))
+      (should (= (length (emagent-acp-message-chunks first)) 3))
+      ;; Starting a tool call closes and coalesces the open message.
+      (emagent-acp-session-apply
+       s '(:sessionUpdate "tool_call" :toolCallId "t1" :title "ls"))
+      (should (emagent-acp-message-done first))
+      (should (equal (emagent-acp-message-chunks first) '("hello world")))
+      (should (equal (emagent-acp-message-text first) "hello world")))
+    ;; Ending the turn also coalesces the last open message.
+    (dolist (part '("done" "!"))
+      (emagent-acp-session-apply
+       s (list :sessionUpdate "agent_message_chunk"
+               :content (list :type "text" :text part))))
+    (emagent-acp-session-end-turn s)
+    (let ((last (car (emagent-acp-session-entries s))))
+      (should (emagent-acp-message-done last))
+      (should (equal (emagent-acp-message-chunks last) '("done!")))
+      (should (equal (emagent-acp-message-text last) "done!")))
+    ;; Empty message (non-text block only) stays empty on close.
+    (emagent-acp-session-apply
+     s '(:sessionUpdate "agent_message_chunk" :content (:type "image" :data "x")))
+    (emagent-acp-session-end-turn s)
+    (let ((empty (car (emagent-acp-session-entries s))))
+      (should (null (emagent-acp-message-chunks empty)))
+      (should (equal (emagent-acp-message-text empty) "")))))
+
 (ert-deftest emagent-acp-session-tool-call-patching ()
   "Tool call updates patch only the fields they carry."
   (let ((s (emagent-client-test--session)))

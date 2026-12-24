@@ -13,7 +13,7 @@ TOOLS := tools/emagent-complexity.el
 BATCH := $(EMACS) -Q --batch -L emagent-acp -L emagent -L test \
 	--eval '(setq load-prefer-newer t)'
 
-.PHONY: all compile compile-isolated lint lint-deps check-declare package-archives package-smoke complexity test bench live manual clean
+.PHONY: all compile compile-isolated lint lint-deps check-declare package-archives package-smoke complexity test bench bench-interactive-gc live manual clean
 
 all: compile lint complexity test
 
@@ -59,7 +59,15 @@ test: compile
 	  -f ert-run-tests-batch-and-exit
 
 bench: compile
-	$(BATCH) -l test/emagent-bench.el -f emagent-bench-batch
+	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' \
+	  -f batch-byte-compile test/emagent-bench.el
+	$(BATCH) -l emagent-bench -f emagent-bench-batch
+
+bench-interactive-gc: compile
+	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' \
+	  -f batch-byte-compile test/emagent-bench.el
+	$(BATCH) --eval '(setq gc-cons-percentage 0.1)' \
+	  -l emagent-bench -f emagent-bench-batch
 
 # RECORD=docs/probes/live writes redacted fixtures and results there.
 live: compile

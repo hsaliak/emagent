@@ -96,17 +96,25 @@ performance bugs count as correctness bugs.
 
 ### Benchmarks
 
-`make bench` runs `test/emagent-bench.el` in batch mode. Each benchmark
-replays recorded traffic (`docs/probes/*.jsonl` and generated streams)
-through the real filter, dispatch, and render path, and reports
-`benchmark-run` time and GC counts. The current targets are:
+`make bench` byte-compiles and runs `test/emagent-bench.el` in batch
+mode across 20 workloads (recorded traffic in `docs/probes/live/*.jsonl`
+and generated streams) through the real filter, dispatch, and render
+path, enforcing a four-part gate (`emagent-bench-limits`): per-phase
+work-time ceilings (excl. GC), per-phase wall-time pause ceilings (incl.
+GC, with zero uncaptured GCs), deterministic `memory-use-counts`
+allocation budgets, and total wall-time targets.  `make
+bench-interactive-gc` runs the same suite at `gc-cons-percentage` 0.1
+as a diagnostic.  Key targets include:
 
 | Benchmark | Target |
 |---|---|
 | Parse and queue 10k small messages (filter only) | < 50 ms |
-| Stream 1 MB of agent text in 4 KB chunks into an Org chat buffer | < 250 ms total, no drain > 25 ms |
-| 500 tool calls, each with 3 updates | < 200 ms |
-| 8 concurrent sessions streaming at the same time | no drain > 25 ms |
+| 1 MB single JSON line in 4 KB reads | < 25 ms |
+| Stream 1 MB of agent text in 4 KB chunks into an Org chat buffer | < 250 ms total, no pause > 25 ms, work <= 5 ms |
+| 500 tool calls, each with 3 updates (UI / client) | < 100 ms / < 50 ms |
+| 50 diff/large tool calls + budgeted view reopen | < 200 ms total, reopen work <= 12 ms |
+| Incremental native `font-lock` (128 KB Org stream) | < 350 ms total, font-lock work <= 5 ms |
+| 8 concurrent sessions streaming at the same time | no pause > 25 ms, work <= 5 ms |
 
 A change to the filter, the dispatch, or the rendering must include a
 `make bench` run before and after, and the result in the MR description. A

@@ -5,6 +5,7 @@
 ;; Assisted-by: Claude:claude-sonnet-5-5
 ;; Assisted-by: Emagent/Codex:gpt-6
 ;; Assisted-by: Codex:gpt-6
+;; Assisted-by: Antigravity:Gemini-Neon
 ;; Maintainer: hsaliak <https://github.com/hsaliak>
 ;; Version: 0.1.0
 ;; URL: https://github.com/hsaliak/emagent

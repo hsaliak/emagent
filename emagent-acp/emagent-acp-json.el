@@ -30,6 +30,14 @@ Signal `json-parse-error' or `json-end-of-file' for bad input."
                      :null-object :null
                      :false-object :false))
 
+(defsubst emagent-acp-json-parse-buffer ()
+  "Parse the JSON text at point in the current buffer as ACP plists.
+Signal `json-parse-error' or `json-end-of-file' for bad input."
+  (json-parse-buffer :object-type 'plist
+                     :array-type 'array
+                     :null-object :null
+                     :false-object :false))
+
 (defsubst emagent-acp-json-serialize (object)
   "Return OBJECT as one line of JSON text, without a newline.
 OBJECT uses the ACP plist representation.  `json-serialize' never

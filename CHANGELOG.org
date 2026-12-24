@@ -4,6 +4,21 @@ Notable changes to ~emagent~ and ~emagent-acp~.
 
 * 2026-12-24
 
+- Add ~emagent-render-budget~ (default 10 ms) to bound non-forced
+  ~emagent--render~ passes so reopening large chats with many diff or
+  JSON tool calls yields between slices instead of freezing Emacs.
+- Add ~emagent-acp-terminal-tail~ and switch ~emagent-acp-terminal~ to a
+  circular ring buffer for O(1) output trimming; unexpanded terminal
+  tool calls now read only the bounded tail until expanded.
+- Add ~emagent-org-insert-converted~ on a single work-buffer
+  Markdown-to-Org engine, reducing streaming UI allocations by 60-90%.
+- Fix O(N^2) hot paths in large single-line JSON-RPC reads, Org native
+  ~font-lock~ block fontification (~org-src-preserve-indentation-p~),
+  Org render change hooks, and tool ~rawInput~ JSON pretty-printing.
+- Expand ~make bench~ to 20 byte-compiled workloads with a four-part
+  gate (per-phase work ceiling, wall-clock pause ceiling with
+  uncaptured-GC check, allocation budgets, and total time) and add
+  ~make bench-interactive-gc~.  See =docs/benchmarks.org=.
 - Show a copyable authorization URL and SSH forwarding instructions in
   terminal Emacs when running ~emagent-mcp-login~.  The same buffer
   opens if launching the graphical browser signals an error.

@@ -124,3 +124,140 @@ A 25 ms limit covers the GC pauses seen so far, and a regression in
 the work of a call still fails it.  Allocation work (fewer copies in
 the converter and in Org's change hooks) remains worthwhile for
 throughput and GC frequency.
+
+* 2026-12-24: Four-part gate, representative workloads, and hot-path optimizations
+
+Measured with ~make bench~, Emacs 30.2, batch ~gc-cons-threshold~ 800000
+and ~gc-cons-percentage~ 1.0.  "Before" is the pre-optimization baseline
+run under the compiled harness (single run); "After" is the median (and
+max peak wall/work) across five consecutive runs of the integrated,
+byte-compiled codebase.
+
+** Four-part gate and compiled harness
+
+Two measurement blind spots were fixed in =Makefile= and
+=test/emagent-bench.el=:
+
+- ~make bench~ now byte-compiles =test/emagent-bench.el= before running
+  it.  Running the harness interpreted inflated cons allocations by up
+  to 95% and caused GCs to fire outside ~emagent-bench--time~, letting
+  them escape the pause gate.  ~emagent-bench--time~ and
+  ~emagent-bench--record~ also avoid float allocations on zero-GC calls
+  so harness bookkeeping does not trigger uncaptured collections.
+- Every workload in ~emagent-bench-limits~ (expanded from 12 to 20
+  workloads, adding live probe replays, large single JSON lines, rich
+  Markdown with input undo history, 50 diff/large-JSON tools with view
+  reopen, live ANSI terminal rendering, thoughts/plans/usage turns,
+  session-overview refreshes, and incremental native ~font-lock~) is
+  checked against four gates without hiding or disabling GC:
+  1. Hard per-phase work-time ceiling excluding GC: 5 ms for ~filter~,
+     ~render~, ~append~, and ~font-lock~; 10 ms for ~refresh~; 12 ms for
+     ~dispatch~ and budgeted ~ui-diff-tools~ reopen (10 ms budget + 2 ms
+     headroom).
+  2. Per-phase wall-time pause ceiling including GC (25 ms on all 20
+     workloads), plus a zero uncaptured-GC check.
+  3. Deterministic allocation ceilings (~memory-use-counts~ deltas for
+     conses, strings, and string characters, set ~20% above baseline).
+  4. Total wall-time target including GC.
+
+** Live-heap GC mark floor vs. allocation cuts
+
+Profiling confirmed a hard physical mark-phase floor in Emacs 30.2:
+bare ~emacs -Q~ GC takes ~3.2 ms, loading ~emagent-acp~ and ~emagent~
+takes ~5.3-7.1 ms (~5.0 MB live), and opening the first ~emagent-mode~
+buffer lazily loads Org (~org-element~, ~org-fold~, ~org-table~,
+~font-lock~), permanently raising live heap to ~10.8 MB (~205k conses,
+69k strings, 311k vector slots).  From that point on, even a
+zero-garbage forced GC takes 10.2-12.3 ms, and sweeping one heap under
+batch ~gc-cons-percentage~ 1.0 reaches 14-24 ms.
+
+While Elisp cannot lower Org's static mark floor, cutting allocations by
+60-99% dramatically reduces how often GC runs and eliminates burst work
+freezes: 14 of 20 workloads now complete with 0 GCs, ~ui-long-run~ drops
+from 7 GCs (97.4 ms) to 1 GC (12.3 ms), and peak wall latency across all
+20 workloads stays under 19.5 ms.
+
+** Four O(N^2) and burst bottlenecks fixed
+
+1. *Large single JSON-RPC line (~emagent-acp-rpc.el~):*
+   ~emagent-acp-rpc-receive~ concatenated ~partial~ strings per read
+   (137.9 MB of copied chars for one 1 MB line).  Accumulating chunks in
+   a list and parsing complete lines in a reusable hidden unibyte
+   scratch buffer via ~json-parse-buffer~ cut ~filter-large-json~ from
+   53.3 ms / 5 GCs / 137.9 MB chars to 1.5 ms / 0 GCs / 1.05 MB chars
+   (35x faster, -99.2% chars).
+2. *Live terminal output trimming and rendering (~emagent-acp-terminal.el~, ~emagent.el~):*
+   Replaced newest-first list trimming with a circular vector ring
+   buffer (O(1) amortized head drop), added ~emagent-acp-terminal-tail~
+   for bounded tail reads on unexpanded terminal tools, and added a
+   ~string-search~ fast path + reusable scratch buffer in
+   ~emagent-acp-terminal-display-text~.  ~terminal-10mb~ fell from 14.6
+   to 2.2 ms (6.6x faster) and ~ui-live-terminal~ fell from 70.7 ms /
+   2 GCs / 40.0 MB chars to 33.3 ms / 0 GCs / 3.34 MB chars (-91.7%
+   chars).
+3. *Org render hooks, converter churn, JSON pretty-printing, and view reopen (~emagent-org.el~, ~emagent.el~):*
+   Replaced per-line string splitting with one canonical work-buffer
+   converter (~emagent-org-insert-converted~), wrapped transcript
+   mutations in ~org-fold-core-ignore-modifications~ + tightly-bounded
+   ~combine-change-calls~ (keeping ~org-element-use-cache~ and
+   ~jit-lock~ intact), replaced temp-buffer ~json-pretty-print-buffer~
+   with a pure-Elisp formatter + per-view ~rawInput~ cache, coalesced
+   closed session message chunks, skipped redundant mode-line updates on
+   text-only renders, and budgeted non-forced ~emagent--render~ with
+   ~emagent-render-budget~ (10 ms).  ~ui-tool-calls-500~ fell from 102.2
+   to 16.9 ms (6.0x), and ~ui-diff-tools~ fell from 258.3 ms (72.61 ms
+   reopen work freeze) to 58.8 ms (10.37 ms max budgeted reopen pass).
+4. *Incremental native ~font-lock~ (~emagent.el~):*
+   In Org 9.7 (Emacs 30.x), ~org-src-font-lock-fontify-block~ calls
+   ~(org-src-preserve-indentation-p)~ with no node argument, invoking
+   ~org-element-at-point~ and re-parsing from the enclosing heading on
+   every source block.  Setting buffer-local
+   ~org-src-preserve-indentation~ to ~t~ in ~emagent-mode~ with scoped
+   ~:before-until~ advice (installed when
+   ~org-src-preserve-indentation-p~ is bound) preserves native
+   ~font-lock~ highlighting while cutting ~ui-font-lock~ from 1294.2 ms
+   (70.34 ms work peak, 4 GCs) to 105.0 ms (2.89 ms work peak, 1 GC) —
+   12.3x faster overall and 24x lower work peak.
+
+** Before and after (all 20 workloads)
+
+| Workload | Before total (ms) | After total (ms) | Before GCs | After GCs | Before wall / work (ms) | After max wall / work (ms) | Before conses / strings / chars | After conses / strings / chars |
+|---+---:|---:|---:|---:|---:|---:|---:|---:|
+| ~filter-10k~ | 5.3 | 7.4 | 0 | 0 | 0.23 / 0.23 | 0.34 / 0.34 | 190k / 70k / 3.94M | 190k / 60k / 0.57M |
+| ~dispatch-10k~ | 3.5 | 3.0 | 0 | 0 | 3.45 / 3.45 | 3.07 / 3.07 | 60k / 0 / 0 | 30k / 0 / 0 |
+| ~stream-1mb~ | 390.7 | 394.7 | 23 | 15 | 6.57 / 0.04 | 9.03 / 0.09 | 6.66M / 1.85M / 88.34M | 5.88M / 1.58M / 12.45M |
+| ~tool-calls-500~ | 4.1 | 5.5 | 0 | 0 | 2.00 / 2.00 | 2.05 / 2.05 | 57k / 17k / 0.46M | 51k / 15k / 0.10M |
+| ~sessions-8~ | 66.2 | 75.4 | 1 | 1 | 8.93 / 0.06 | 11.23 / 0.07 | 1.22M / 283k / 15.11M | 1.06M / 242k / 2.04M |
+| ~terminal-10mb~ | 14.6 | 2.2 | 0 | 0 | 0.02 / 0.02 | 0.01 / 0.01 | 5.1k / 0 / 0 | 2.6k / 0 / 0 |
+| ~ui-stream-1mb~ | 61.3 | 55.2 | 1 | 0 | 12.57 / 0.24 | 0.25 / 0.25 | 256k / 270k / 11.61M | 47k / 26k / 3.81M |
+| ~ui-tool-calls-500~ | 102.2 | 16.9 | 0 | 0 | 1.53 / 1.53 | 0.22 / 0.22 | 480k / 50k / 1.45M | 185k / 29k / 0.42M |
+| ~ui-sessions-8-c1~ | 193.8 | 167.0 | 2 | 1 | 14.60 / 0.11 | 16.52 / 0.09 | 1.35M / 327k / 12.05M | 909k / 60k / 1.93M |
+| ~ui-sessions-8-c4~ | 95.1 | 82.1 | 1 | 0 | 13.51 / 0.13 | 0.13 / 0.13 | 614k / 314k / 12.88M | 340k / 52k / 2.76M |
+| ~ui-visible-window~ | 66.8 | 58.9 | 1 | 0 | 13.08 / 0.26 | 0.29 / 0.29 | 256k / 270k / 11.61M | 46k / 26k / 3.81M |
+| ~ui-long-run~ | 529.7 | 481.6 | 7 | 1 | 15.12 / 0.46 | 14.03 / 0.36 | 2.11M / 2.16M / 92.91M | 395k / 210k / 30.56M |
+| ~probes-replay~ | 7.2 | 4.4 | 0 | 0 | 0.54 / 0.54 | 0.18 / 0.18 | 62k / 6.9k / 1.38M | 47k / 5.9k / 0.35M |
+| ~filter-large-json~ | 53.3 | 1.5 | 5 | 0 | 10.16 / 1.33 | 1.47 / 1.47 | 66 / 263 / 137.88M | 314 / 6 / 1.05M |
+| ~ui-rich-markdown~ | 92.1 | 86.3 | 1 | 0 | 14.15 / 0.37 | 0.59 / 0.59 | 294k / 325k / 13.03M | 54k / 27k / 3.83M |
+| ~ui-diff-tools~ | 258.3 | 58.8 | 3 | 1 | 86.52 / 72.61 | 18.75 / 10.37 | 2.51M / 148k / 53.57M | 288k / 142k / 20.48M |
+| ~ui-live-terminal~ | 70.7 | 33.3 | 2 | 0 | 11.81 / 0.45 | 0.31 / 0.31 | 377k / 298k / 39.97M | 92k / 29k / 3.34M |
+| ~ui-turns-thoughts-plans~ | 52.8 | 16.8 | 0 | 0 | 0.75 / 0.75 | 0.12 / 0.12 | 252k / 46k / 1.83M | 111k / 23k / 0.37M |
+| ~sessions-refresh~ | 53.4 | 48.5 | 0 | 0 | 5.54 / 5.54 | 5.19 / 5.19 | 464k / 59k / 2.49M | 464k / 59k / 1.92M |
+| ~ui-font-lock~ | 1294.2 | 105.0 | 4 | 1 | 87.77 / 70.34 | 19.44 / 2.89 | 3.33M / 374k / 20.38M | 816k / 49k / 1.18M |
+
+Note on small pure-filter totals (~filter-10k~ 5.3 -> 7.4 ms,
+~tool-calls-500~ 4.1 -> 5.5 ms, ~sessions-8~ 66.2 -> 75.4 ms): inserting
+each read into the reusable unibyte scratch buffer for
+~json-parse-buffer~ trades ~1-2 ms of buffer insertion on tiny JSON
+lines for an 85-99% cut in string-character allocations (3.94M -> 0.57M,
+15.11M -> 2.04M, 137.88M -> 1.05M) and 35% fewer GCs on ~stream-1mb~.
+
+** Diagnostic ~make bench-interactive-gc~ observation
+
+Running ~make bench-interactive-gc~ (~gc-cons-percentage~ 0.1, stock
+interactive Emacs default) prior to these optimizations triggered 657
+GCs (4,153 ms, 78% of total runtime) across just the 12 core workloads
+and missed three total-time targets.  After optimization, across all 20
+workloads, ~gc-cons-percentage~ 0.1 triggered 377 GCs (~2,521 ms total,
+dominated by 224 GCs on the 262,144-message 4-char ~stream-1mb~ stress
+test), with every streaming/UI pause between 5.95 and 13.97 ms (23.83 ms
+on ~sessions-refresh~ when two collections fired in one refresh).

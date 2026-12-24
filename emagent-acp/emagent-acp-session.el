@@ -77,7 +77,10 @@
 
 (defun emagent-acp-message-text (message)
   "Return the text of MESSAGE."
-  (apply #'concat (reverse (emagent-acp-message-chunks message))))
+  (let ((chunks (emagent-acp-message-chunks message)))
+    (cond ((null chunks) "")
+          ((null (cdr chunks)) (car chunks))
+          (t (apply #'concat (reverse chunks))))))
 
 (defun emagent-acp-session-transcript (session)
   "Return the transcript entries of SESSION, oldest first."
@@ -88,47 +91,50 @@
   (gethash id (emagent-acp-session-tool-calls session)))
 
 (defun emagent-acp-session--close-open-message (session)
-  "Mark the newest message of SESSION done."
+  "Mark the newest message of SESSION done and coalesce its chunks."
   (let ((head (car (emagent-acp-session-entries session))))
     (when (emagent-acp-message-p head)
-      (setf (emagent-acp-message-done head) t))))
+      (setf (emagent-acp-message-done head) t)
+      (when (cdr (emagent-acp-message-chunks head))
+        (setf (emagent-acp-message-chunks head)
+              (list (apply #'concat
+                           (nreverse (emagent-acp-message-chunks head)))))))))
 
 (defun emagent-acp-session-end-turn (session)
   "Mark the transcript of SESSION complete for the current turn."
   (emagent-acp-session--close-open-message session))
 
-(defun emagent-acp-session--message-for (session role id)
-  "Return the message of SESSION for a chunk with ROLE and ID.
-A chunk goes to the newest entry when that entry is an open message
-of the same role and the same messageId (both may be nil).
-Otherwise a new message starts.  Return (MESSAGE . NEW-P)."
+(defun emagent-acp-session--open-message (session role id)
+  "Return the open message of SESSION for ROLE and ID, or nil.
+An entry matches when it is an open message of the same role and
+the same messageId (both may be nil)."
   (let ((head (car (emagent-acp-session-entries session))))
-    (if (and (emagent-acp-message-p head)
-             (not (emagent-acp-message-done head))
-             (eq (emagent-acp-message-role head) role)
-             (equal (emagent-acp-message-id head) id))
-        (cons head nil)
-      (emagent-acp-session--close-open-message session)
-      (let ((message (emagent-acp-message--make :role role :id id)))
-        (push message (emagent-acp-session-entries session))
-        (cons message t)))))
+    (and (emagent-acp-message-p head)
+         (not (emagent-acp-message-done head))
+         (eq (emagent-acp-message-role head) role)
+         (equal (emagent-acp-message-id head) id)
+         head)))
 
 ;;;; The reducer
 
 (defun emagent-acp-session--chunk (session role update)
   "Apply a message chunk UPDATE with ROLE to SESSION."
   (let* ((content (plist-get update :content))
-         (found (emagent-acp-session--message-for
-                 session role
-                 (emagent-acp-json-value (plist-get update :messageId))))
-         (message (car found))
+         (id (emagent-acp-json-value (plist-get update :messageId)))
+         (open (emagent-acp-session--open-message session role id))
+         (message (or open
+                      (progn
+                        (emagent-acp-session--close-open-message session)
+                        (let ((new (emagent-acp-message--make :role role :id id)))
+                          (push new (emagent-acp-session-entries session))
+                          new))))
          (text (and (equal (plist-get content :type) "text")
                     (plist-get content :text))))
     (if (stringp text)
         (push text (emagent-acp-message-chunks message))
       (when content
         (push content (emagent-acp-message-blocks message))))
-    (list :type (if (cdr found) 'message-new 'message-append)
+    (list :type (if open 'message-append 'message-new)
           :entry message :text text)))
 
 (defun emagent-acp-session--patch-tool (tool update creating)

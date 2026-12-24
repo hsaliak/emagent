@@ -261,6 +261,39 @@ A deferred reply returns nil until it is answered."
     (should (equal (emagent-acp-terminal-output terminal) "23456789AB"))
     (should (= (emagent-acp-terminal-bytes terminal) 10))))
 
+(ert-deftest emagent-acp-terminal-ring-wrap-and-growth ()
+  "The ring buffer grows and wraps cleanly across many appends and trims."
+  (let ((terminal (emagent-acp-terminal--make :limit 200)))
+    ;; Push >16 small chunks to force growth, then wrap well past capacity.
+    (dotimes (i 100)
+      (emagent-acp-terminal--append terminal (format "%04d" i)))
+    (should (= (emagent-acp-terminal-bytes terminal) 200))
+    (should (emagent-acp-terminal-truncated terminal))
+    (should (equal (emagent-acp-terminal-output terminal)
+                   (mapconcat (lambda (i) (format "%04d" i))
+                              (number-sequence 50 99) "")))))
+
+(ert-deftest emagent-acp-terminal-tail-and-utf8 ()
+  "`emagent-acp-terminal-tail' slices newest bytes at UTF-8 boundaries."
+  (let ((terminal (emagent-acp-terminal--make :limit 100)))
+    (should (equal (emagent-acp-terminal-tail terminal 10) ""))
+    (dolist (chunk '("ab" "é中" "🙂z"))
+      (emagent-acp-terminal--append terminal chunk))
+    ;; Total bytes: 2 + (2+3) + (4+1) = 12 bytes.
+    (should (equal (emagent-acp-terminal-tail terminal nil) "abé中🙂z"))
+    (should (equal (emagent-acp-terminal-tail terminal 12) "abé中🙂z"))
+    (should (equal (emagent-acp-terminal-tail terminal 100) "abé中🙂z"))
+    (should (equal (emagent-acp-terminal-tail terminal 0) ""))
+    (should (equal (emagent-acp-terminal-tail terminal -5) ""))
+    ;; Last 5 bytes = "🙂z" (4+1).
+    (should (equal (emagent-acp-terminal-tail terminal 5) "🙂z"))
+    ;; Last 4 bytes would split "🙂", so only "z" (1 byte) fits.
+    (should (equal (emagent-acp-terminal-tail terminal 4) "z"))
+    ;; Last 9 bytes = "中🙂z" (3+4+1 = 8 bytes; "é" would make 10).
+    (should (equal (emagent-acp-terminal-tail terminal 9) "中🙂z"))
+    ;; Non-destructive: full output is still intact.
+    (should (equal (emagent-acp-terminal-output terminal) "abé中🙂z"))))
+
 (ert-deftest emagent-acp-terminal-kill ()
   "Kill stops the command; the terminal stays valid until release."
   (emagent-providers-test-with-root root
@@ -310,7 +343,17 @@ A deferred reply returns nil until it is answered."
   "Display text has no escape sequences or raw control characters."
   (should (equal (emagent-acp-terminal-display-text
                   "\e[31mred\e[0m \e]52;c;ZXZpbA==\a\e]8;;http://x\e\\link\r\nok\bx\e7")
-                 "red link\nok^Hx")))
+                 "red link\nok^Hx"))
+  ;; Plain text returns unchanged without copying.
+  (let ((plain "plain utf-8 é中🙂\tline\n"))
+    (should (eq (emagent-acp-terminal-display-text plain) plain)))
+  ;; Unrecognized trailing ESC becomes visible ^[, DEL becomes ^?.
+  (should (equal (emagent-acp-terminal-display-text "a\e") "a^["))
+  (should (equal (emagent-acp-terminal-display-text "a\177b") "a^?b"))
+  ;; Re-entrancy fallback works identically.
+  (let ((emagent-acp-terminal--display-buffer-busy t))
+    (should (equal (emagent-acp-terminal-display-text "\e[32mok\e[0m\r\n")
+                   "ok\n"))))
 
 (ert-deftest emagent-acp-terminal-advertised ()
   "Installing the terminal handlers advertises `terminal'."

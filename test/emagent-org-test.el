@@ -76,6 +76,71 @@
     (should (equal (mapconcat (lambda (l) (emagent-org-convert-line converter l)) lines "\n")
                    (emagent-org-convert text)))))
 
+(ert-deftest emagent-org-insert-converted-and-edge-cases ()
+  "Single-engine `emagent-org-insert-converted' matches string conversion."
+  (let* ((sample (concat "# **Title** and `code`\n\n"
+                         "***triple*** **é** `a~b` ``c` `unclosed **bold**\n"
+                         "****\n"
+                         "**a*b**\n"
+                         "[a](https://x)[b](/src/a.el:9) [c](https://z)\n"
+                         "  ```elisp\n"
+                         "  * starred\n\n"
+                         "  #+KEY\n"
+                         "  ```\n"
+                         "after\n"))
+         (c1 (emagent-org-converter-make :level 2))
+         (c2 (emagent-org-converter-make :level 2))
+         (expected (emagent-org-convert-string c1 sample))
+         (inserted (with-temp-buffer
+                     (emagent-org-insert-converted c2 sample)
+                     (buffer-string))))
+    (should (equal inserted expected))
+    (should (string-search "** *Title* and ~code~\n\n" inserted))
+    (should (string-search "**triple** *é* =a~b= `~c~ `unclosed *bold*\n" inserted))
+    (should (string-search "****\n**a*b**\n" inserted))
+    (should (string-search "[[https://x][a]][[file:/src/a.el::9][b]] [[https://z][c]]" inserted))
+    (should (string-search "  #+begin_src elisp\n,  * starred\n\n,  #+KEY\n  #+end_src\nafter\n"
+                           inserted)))
+  ;; Continuation mid-line converts inline markup without treating line as structure.
+  (let* ((conv (emagent-org-converter-make :level 2))
+         (out (with-temp-buffer
+                (emagent-org-insert-converted conv "# **bold**\n# Heading\n" t)
+                (buffer-string))))
+    (should (equal out "# *bold*\n** Heading\n")))
+  ;; Continuation inside an open fence stays literal; indent-0 close reuses constant.
+  (let* ((c1 (emagent-org-converter-make :level 2 :fence "```"))
+         (c2 (emagent-org-converter-make :level 2 :fence "```"))
+         (out (with-temp-buffer
+                (emagent-org-insert-converted c1 "```\n* item\n" t)
+                (buffer-string)))
+         (close1 (emagent-org-converter-close c1))
+         (close2 (emagent-org-converter-close c2)))
+    (should (equal out "```\n,* item\n"))
+    (should (equal close1 "#+end_src"))
+    (should (eq close1 close2))))
+
+(ert-deftest emagent-org-work-buffer-reentrancy-and-cleanup ()
+  "Work buffer is widened and erased after use and supports re-entrancy."
+  (let ((conv (emagent-org-converter-make :level 2)))
+    (should (equal (emagent-org-convert-string conv "**hello**\n") "*hello*\n"))
+    (with-current-buffer (emagent-org--work-buffer)
+      (should (= (buffer-size) 0))
+      (should-not (buffer-narrowed-p)))
+    ;; Re-entrant conversion falls back cleanly when the shared buffer is busy.
+    (let ((emagent-org--work-buffer-busy t))
+      (should (equal (with-temp-buffer
+                       (emagent-org-insert-converted conv "**nested** `x`\n")
+                       (buffer-string))
+                     "*nested* ~x~\n")))
+    ;; Non-local exit inside inline conversion still widens and clears the work buffer.
+    (cl-letf (((symbol-function 'emagent-org--replace-links)
+               (lambda () (error "Simulated abort"))))
+      (should-error (emagent-org-convert-string conv "line\n")))
+    (with-current-buffer (emagent-org--work-buffer)
+      (should (= (buffer-size) 0))
+      (should-not (buffer-narrowed-p)))
+    (should (equal (emagent-org-convert-string conv "# After\n") "** After\n"))))
+
 (provide 'emagent-org-test)
 
 ;;; emagent-org-test.el ends here
