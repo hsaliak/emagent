@@ -873,6 +873,170 @@ The outcome lands in `:result', updated in place."
       ;; Fresh now: the next prompt goes straight out.
       (should (equal (plist-get (emagent-test--prompt chat "again") :method) "session/prompt")))))
 
+(defun emagent-mcp-test--resume (chat result)
+  "Change the token of CHAT and answer the resulting resume with RESULT."
+  (emagent-mcp-test--store-token :access-token "AT2")
+  (should (equal (plist-get (emagent-test--prompt chat "hello") :method) "session/close"))
+  (emagent-test--reply chat nil)
+  (should (equal (plist-get (emagent-test-wire-last (emagent-test-chat-wire chat)) :method)
+                 "session/resume"))
+  (emagent-test--reply chat result))
+
+(ert-deftest emagent-mcp-chat-restores-model-before-dependent-options ()
+  "Restore a model first and use the new options before sending."
+  (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+      emagent-mcp-test--caps
+    (let* ((session (emagent-test-chat-session chat))
+           (wire (emagent-test-chat-wire chat))
+           (model '(:id "engine" :category "model" :type "select" :currentValue "chosen"
+                    :options [(:value "chosen") (:value "default")]))
+           (flag '(:id "flag" :type "boolean" :currentValue :false))
+           (saved (vector flag model)))
+      (setf (emagent-acp-session-config-options session) saved)
+      (emagent-mcp-test--resume
+       chat (list :configOptions (vector (plist-put (copy-sequence model) :currentValue "default"))))
+      (should (equal (emagent-acp-json-get (emagent-test-wire-last wire) :params :configId) "engine"))
+      (should (equal (emagent-acp-json-get (emagent-test-wire-last wire) :params :value) "chosen"))
+      (emagent-test--reply chat (list :configOptions
+                                      (vector model (plist-put (copy-sequence flag) :currentValue t))))
+      (should (equal (emagent-acp-json-get (emagent-test-wire-last wire) :params :configId) "flag"))
+      (should (eq (emagent-acp-json-get (emagent-test-wire-last wire) :params :value) :false))
+      (should-error (emagent--check-sendable session) :type 'user-error)
+      (emagent-test--reply chat (list :configOptions saved))
+      (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/prompt"))
+      (should-not (emagent--plist session :emagent-configuring)))))
+
+(ert-deftest emagent-mcp-chat-skips-unchanged-options ()
+  "A large unchanged configuration needs no recursion or extra round trip."
+  (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+      emagent-mcp-test--caps
+    (let ((options (make-vector 900 nil))
+          (max-lisp-eval-depth 500))
+      (dotimes (i (length options))
+        (aset options i (list :id (number-to-string i) :type "boolean" :currentValue :false)))
+      (setf (emagent-acp-session-config-options (emagent-test-chat-session chat)) options)
+      (emagent-mcp-test--resume chat (list :configOptions options))
+      (should-not (emagent--plist (emagent-test-chat-session chat) :emagent-configuring))
+      (should (equal (plist-get (emagent-test-wire-last (emagent-test-chat-wire chat)) :method)
+                     "session/prompt")))))
+
+(ert-deftest emagent-mcp-chat-reconnect-needs-fresh-settings ()
+  "An empty resume reply cannot confirm previously advertised settings."
+  (dolist (legacy '(nil t))
+    (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+        emagent-mcp-test--caps
+      (let ((session (emagent-test-chat-session chat)))
+        (if legacy
+            (setf (emagent-acp-session-modes session) '(:currentModeId "plan"))
+          (setf (emagent-acp-session-config-options session)
+                [(:id "flag" :type "boolean" :currentValue :false)]))
+        (emagent-mcp-test--resume chat nil)
+        (should (equal (plist-get (emagent-test-wire-last (emagent-test-chat-wire chat)) :method)
+                       "session/resume"))
+        (should (equal (emagent--input (emagent-test-chat-view chat)) "hello"))
+        (should-not (emagent--plist session :emagent-configuring))))))
+
+(ert-deftest emagent-mcp-chat-reconnect-waits-for-user-settings ()
+  "Take the snapshot only after all interactive changes have succeeded."
+  (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+      emagent-mcp-test--caps
+    (let* ((session (emagent-test-chat-session chat))
+           (wire (emagent-test-chat-wire chat))
+           (rpc (emagent-acp-connection-rpc (emagent-test-chat-connection chat)))
+           (a '(:id "a" :name "A" :type "boolean" :currentValue :false))
+           (b '(:id "b" :name "B" :type "boolean" :currentValue :false))
+           (new-a (plist-put (copy-sequence a) :currentValue t))
+           (new-b (plist-put (copy-sequence b) :currentValue t))
+           (result (list :configOptions (vector new-a new-b))))
+      (setf (emagent-acp-session-config-options session) (vector a b))
+      (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "A: off")))
+        (with-current-buffer (emagent--view-buffer (emagent-test-chat-view chat))
+          (emagent-config)))
+      (let ((first (plist-get (emagent-test-wire-last wire) :id)))
+        (emagent--set-option session b)
+        (emagent-mcp-test--store-token :access-token "AT2")
+        (should (equal (plist-get (emagent-test--prompt chat "hello") :method)
+                       "session/set_config_option"))
+        (should-error (emagent--set-option session b) :type 'user-error)
+        (emagent-test-feed rpc (list :jsonrpc "2.0" :id first
+                                     :result (list :configOptions (vector new-a b))))
+        (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/set_config_option")))
+      (emagent-test--reply chat result)
+      (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/close"))
+      (emagent-test--reply chat nil)
+      (emagent-test--reply chat result)
+      (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/prompt")))))
+
+(ert-deftest emagent-mcp-chat-reconnect-waits-for-mode ()
+  "A pending mode selection is part of the snapshot, or aborts the send."
+  (dolist (reject '(nil t))
+    (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+        emagent-mcp-test--caps
+      (let* ((session (emagent-test-chat-session chat))
+             (wire (emagent-test-chat-wire chat))
+             (modes '(:currentModeId "old" :availableModes [(:id "new" :name "New")
+                                                             (:id "old" :name "Old")])))
+        (setf (emagent-acp-session-modes session) modes)
+        (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "New")))
+          (emagent--set-mode session))
+        (emagent-mcp-test--store-token :access-token "AT2")
+        (should (equal (plist-get (emagent-test--prompt chat "hello") :method) "session/set_mode"))
+        (if reject
+            (progn
+              (emagent-test-feed
+               (emagent-acp-connection-rpc (emagent-test-chat-connection chat))
+               (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                     :error '(:code -32602 :message "rejected")))
+              (should (equal (emagent--input (emagent-test-chat-view chat)) "hello"))
+              (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/set_mode")))
+          (emagent-test--reply chat nil)
+          (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/close"))
+          (emagent-test--reply chat nil)
+          (emagent-test--reply chat (list :modes (plist-put (copy-sequence modes) :currentModeId "new")))
+          (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/prompt")))
+        (should-not (emagent--plist session :emagent-configuring))))))
+
+(ert-deftest emagent-mcp-chat-restores-legacy-mode ()
+  "Restore an advertised legacy mode before the prompt."
+  (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+      emagent-mcp-test--caps
+    (let ((wire (emagent-test-chat-wire chat)))
+      (setf (emagent-acp-session-modes (emagent-test-chat-session chat))
+            '(:currentModeId "plan"))
+      (emagent-mcp-test--resume chat '(:modes (:currentModeId "other"
+                                              :availableModes [(:id "plan") (:id "other")])))
+      (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/set_mode"))
+      (should (equal (emagent-acp-json-get (emagent-test-wire-last wire) :params :modeId) "plan"))
+      (emagent-test--reply chat nil)
+      (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/prompt")))))
+
+(ert-deftest emagent-mcp-chat-config-loss-keeps-input ()
+  "Missing or silently rejected options must leave the prompt unsent."
+  (dolist (failure '(missing rejected reset))
+    (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+        emagent-mcp-test--caps
+      (let ((session (emagent-test-chat-session chat))
+            (wire (emagent-test-chat-wire chat))
+            (reset '(:configOptions [(:id "flag" :type "boolean" :currentValue :false)])))
+        (setf (emagent-acp-session-config-options session)
+              [(:id "flag" :type "boolean" :currentValue t)])
+        (emagent-mcp-test--resume chat (if (eq failure 'missing) '(:configOptions []) reset))
+        (if (eq failure 'missing)
+            (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/resume"))
+          (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/set_config_option"))
+          (if (eq failure 'rejected)
+              (emagent-test-feed
+               (emagent-acp-connection-rpc (emagent-test-chat-connection chat))
+               (list :jsonrpc "2.0" :id (plist-get (emagent-test-wire-last wire) :id)
+                     :error '(:code -32602 :message "rejected")))
+            (emagent-test--reply chat reset)))
+        (emagent-test--render chat)
+        (should (string-search "could not restore settings" (emagent-test--body chat)))
+        (should (equal (emagent--input (emagent-test-chat-view chat)) "hello"))
+        (should-not (emagent--plist session :emagent-configuring))
+        (should-not (seq-find (lambda (m) (equal (plist-get m :method) "session/prompt"))
+                              (emagent-test-wire-messages wire)))))))
+
 (ert-deftest emagent-mcp-chat-failed-refresh-sends-without-reconnect ()
   "An expiring token whose refresh fails sends the prompt without close and resume."
   (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2))

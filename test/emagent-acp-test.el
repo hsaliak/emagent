@@ -636,6 +636,23 @@ stay; new configOptions are absorbed."
     (should (emagent-acp-session-transcript session))
     (should (eq (gethash "s1" (emagent-acp-connection-sessions connection)) session))))
 
+(ert-deftest emagent-acp-client-reconnect-refreshes-advertised-settings ()
+  "Drop old settings after close but keep updates sent during resume."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (old '(:configOptions [(:id "old" :type "boolean" :currentValue t)]
+                :modes (:currentModeId "old")))
+         (session (emagent-client-test-session connection wire old))
+         (fresh [(:id "new" :type "boolean" :currentValue :false)]))
+    (emagent-acp-session-reconnect session)
+    (emagent-client-test--answer connection wire nil)
+    (should-not (emagent-acp-session-config-options session))
+    (should-not (emagent-acp-session-modes session))
+    (emagent-client-test-update connection (list :sessionUpdate "config_option_update"
+                                                 :configOptions fresh))
+    (emagent-client-test--answer connection wire nil)
+    (should (equal (emagent-acp-session-config-options session) fresh))
+    (should-not (emagent-acp-session-modes session))))
+
 (ert-deftest emagent-acp-client-reconnect-failures ()
   "A failed close leaves the session idle; a failed resume closes it."
   (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))

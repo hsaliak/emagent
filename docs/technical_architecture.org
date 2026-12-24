@@ -349,7 +349,13 @@ synchronous helpers of the tests.
   token (changed, or expiring with a refresh token) reconnects the idle
   session through ~emagent-acp-session-reconnect~ (~session/close~,
   then ~session/resume~ on the same session object), where the agent
-  advertises both. The OAuth login uses only Emacs built-ins:
+  advertises both. The chat waits for pending user configuration
+  changes before taking a snapshot. The ACP client clears the old
+  options and modes when resume starts so only updates and the reply
+  from that resume can confirm settings. The chat restores the model
+  before dependent options and checks the final values before sending
+  the prompt. A failed change or an unconfirmed setting stops the send.
+  The OAuth login uses only Emacs built-ins:
   ~url-retrieve~ with ~gnutls-verify-error~, a loopback
   ~make-network-process~ server, ~secure-hash~ over several ~(random t)~
   reseeds, and a GnuPG plstore.
