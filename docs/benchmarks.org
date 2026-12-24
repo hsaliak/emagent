@@ -95,3 +95,32 @@ wall-clock ceiling remains sensitive to heap size and machine load.
 Further work must reduce measured allocation or retention, or explicitly
 revise the responsiveness target; neither disabling GC nor excluding its
 time is an equivalent fix.
+
+* 2026-12-23: Pause limit revised to 25 ms
+
+The pause limit of every benchmark is now 25 ms
+(~emagent-bench-pause-limit~), up from 15 ms (20 ms for the 8 MB run).
+GC still counts against it, and GC settings are unchanged.  This is
+the explicit revision of the responsiveness target that the section
+above calls for.
+
+Measured with Emacs 30.2 in batch (~gc-cons-percentage~ 1.0):
+
+- A forced GC costs about 5 ms with emagent loaded and about 8 ms
+  with Org loaded too.  The eight-chat transcripts add about 2 ms.
+- A GC inside a run also sweeps the garbage allocated since the last
+  one, about one heap's worth at this percentage.  The longest pause of
+  the eight-chat run, render every read, was 14.0-24.5 ms over 13
+  runs, median about 15 ms.  The work in that call was 0.1-2.8 ms.
+- Cutting allocation lowers how often GC runs, not how long it takes.
+  An experiment without Org's change hooks in chat buffers halved the
+  run (205 to 110 ms, two GCs to one), yet its one GC still took
+  14.3-22.8 ms.
+- With the interactive default ~gc-cons-percentage~ of 0.1, pauses
+  fell to 9-14 ms, but GCs became about twenty times as frequent and
+  four total-time targets failed.
+
+A 25 ms limit covers the GC pauses seen so far, and a regression in
+the work of a call still fails it.  Allocation work (fewer copies in
+the converter and in Org's change hooks) remains worthwhile for
+throughput and GC frequency.

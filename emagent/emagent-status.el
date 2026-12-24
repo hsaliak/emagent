@@ -47,6 +47,8 @@ Press \\[revert-buffer] to refresh."
          (line (line-number-at-pos)))
     (erase-buffer)
     (emagent--insert-connection-status connection)
+    (when-let* ((lines (emagent-mcp-status-lines connection)))
+      (insert "\n" (string-join lines "\n") "\n"))
     (when session
       (insert "\n")
       (emagent--insert-session-status session))

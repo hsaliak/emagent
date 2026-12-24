@@ -29,6 +29,8 @@ contributors are in ~/AGENTS.md~. The protocol rules are in
  |                      names an agent)                        |
  |   emagent-review.el  diff review, transcript, side panes    |
  |   emagent-refine.el  refine and region chat                 |
+ |   emagent-mcp.el     remote MCP servers for sessions        |
+ |   emagent-oauth.el   OAuth login and token store for them   |
  +------------------------------+------------------------------+
                                 | public API only (no `--` names)
  +------------------------------v------------------------------+
@@ -339,6 +341,18 @@ synchronous helpers of the tests.
   the agent worked, the result goes to a separate buffer.
 - *Agent registry* (~emagent-agents.el~): command, arguments and
   environment of each agent. Nothing else in the code names an agent.
+- *MCP servers* (~emagent-mcp.el~, ~emagent-oauth.el~): one async
+  resolver turns ~emagent-mcp-servers~ into the ACP ~mcpServers~ of
+  ~session/new~, ~session/load~ and ~session/resume~, on agents that
+  advertise ~mcpCapabilities.http~. It refreshes expired OAuth tokens
+  first. The session keeps the resolution. Before a prompt, a stale
+  token (changed, or expiring with a refresh token) reconnects the idle
+  session through ~emagent-acp-session-reconnect~ (~session/close~,
+  then ~session/resume~ on the same session object), where the agent
+  advertises both. The OAuth login uses only Emacs built-ins:
+  ~url-retrieve~ with ~gnutls-verify-error~, a loopback
+  ~make-network-process~ server, ~secure-hash~ over several ~(random t)~
+  reseeds, and a GnuPG plstore.
 
 * 8. Extension points
 
@@ -387,6 +401,12 @@ Agent content is *untrusted*.
   redacts ~authMethods~ (keeping ~id~, ~name~, ~type~), the values of ~env~
   and ~headers~, the home directory, the temporary directory and the login
   name.
+- MCP OAuth: agents get only access tokens, bound to their server by a
+  resource indicator. Refresh tokens and client secrets stay in the
+  encrypted store. TLS certificates are verified without a question.
+  The browser opens only after the user confirms the authorization host,
+  and the loopback redirect needs the current ~state~. Only the global
+  value of ~emagent-mcp-servers~ is read.
 
 * 10. Performance budget
 
@@ -402,8 +422,8 @@ Agent content is *untrusted*.
 ~make bench~ replays recorded and generated traffic through the real
 filter, drain and render path. Targets: 10k small messages in the filter
 under 50 ms; 1 MB of agent text in 4 KB chunks under 250 ms with no drain
-over 15 ms; 500 tool calls with 3 updates each under 200 ms; 8 sessions
-streaming at once with no drain over 15 ms. A change to the filter, the
+over 25 ms; 500 tool calls with 3 updates each under 200 ms; 8 sessions
+streaming at once with no drain over 25 ms. A change to the filter, the
 drain or the render path needs a before-and-after run.
 
 The benchmark reports wall-clock peaks, the GC time within each peak,

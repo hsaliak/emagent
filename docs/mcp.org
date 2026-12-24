@@ -1,0 +1,257 @@
+#+title: MCP servers
+
+emagent can give every chat a set of remote MCP servers that you
+configure once in Emacs.  It handles their credentials too, including
+an OAuth login in your browser.  The agent gets each server in the ACP
+~mcpServers~ of ~session/new~, ~session/load~ and ~session/resume~,
+and then talks to the server itself.  emagent stays out of the MCP
+traffic.
+
+MCP servers that you configure in the agent itself, for example with
+=claude mcp add=, are not affected.  Log in to those with the agent's
+own tools.
+
+* Quick start
+
+#+begin_src emacs-lisp
+(setq emagent-mcp-servers
+      '((linear :url "https://mcp.linear.app/mcp" :auth oauth2)))
+#+end_src
+
+Then run =M-x emagent-mcp-login RET linear=, approve the login in your
+browser, and start a chat.  The agent sees the server as
+=emagent-linear=.
+
+* What is supported
+
+** Transport
+
+Only HTTP: the servers go to the agent as Streamable HTTP MCP servers.
+emagent has no stdio or SSE servers.
+
+| Agent  | HTTP MCP servers | Notes                                            |
+|--------+------------------+--------------------------------------------------|
+| Claude | yes              |                                                  |
+| Codex  | yes              |                                                  |
+| agy    | no               | It takes only stdio servers.  The chat says so.  |
+
+emagent decides from the ~mcpCapabilities.http~ that the agent
+advertises, not from its name.  An agent without it gets no emagent
+servers and a note in the chat.
+
+To use a stdio MCP server, configure it in the agent, for example
+=claude mcp add NAME -- COMMAND=.
+
+** Authentication
+
+| Method                          | Configuration                                       |
+|---------------------------------+-----------------------------------------------------|
+| None                            | only ~:url~                                         |
+| Static headers                  | ~:headers (("Name" . "value"))~                     |
+| Static headers from auth-source | ~:headers (("Name" auth-source :host "…" :format "Bearer %s"))~ |
+| OAuth 2.1                       | ~:auth oauth2~, then =M-x emagent-mcp-login=        |
+
+The OAuth login follows the MCP authorization specification:
+
+- discovery through protected resource metadata (RFC 9728) and
+  authorization server metadata (RFC 8414);
+- Dynamic Client Registration (RFC 7591), or a ~:client-id~ that you
+  set;
+- the authorization code flow with PKCE S256 (RFC 7636) and a loopback
+  redirect on =127.0.0.1= (RFC 8252);
+- resource indicators (RFC 8707), so each token works only for its
+  server;
+- refresh, with refresh-token rotation.
+
+Not supported: Client ID Metadata Documents, the client credentials
+and device code flows, and mutual TLS.
+
+* Configuration
+
+~emagent-mcp-servers~ is an alist of ~(NAME . PLIST)~.  NAME is a
+symbol.  The agent sees the server as =emagent-NAME=, so it never
+clashes with a server in the agent's own configuration.
+
+#+begin_src emacs-lisp
+(setq emagent-mcp-servers
+      '(;; OAuth
+        (linear :url "https://mcp.linear.app/mcp" :auth oauth2)
+        ;; OAuth with a pre-registered client and fixed scopes
+        (corp :url "https://mcp.corp.example/mcp" :auth oauth2
+              :client-id "emacs-client" :callback-port 8765
+              :scopes ("mcp:read"))
+        ;; An API key from ~/.authinfo.gpg
+        (internal :url "https://mcp.example.com/mcp"
+                  :headers (("Authorization" auth-source
+                             :host "mcp.example.com" :format "Bearer %s")))
+        ;; A literal header
+        (team :url "https://mcp.team.example/mcp"
+              :headers (("X-Team" . "core")))
+        ;; No credentials
+        (open :url "https://api.sondahub.com/mcp")))
+#+end_src
+
+| Key              | Meaning                                                          |
+|------------------+------------------------------------------------------------------|
+| ~:url~           | The server URL (required): https, or http on a loopback address. |
+| ~:auth~          | ~oauth2~ to log in with =M-x emagent-mcp-login=.                 |
+| ~:headers~       | Static headers, an alist ~(NAME . VALUE)~.  VALUE is a string, or ~(auth-source . QUERY)~ with a plist for ~auth-source-search~ and an optional ~:format~ (default ~"%s"~). |
+| ~:client-id~     | The OAuth client id, for servers without client registration.    |
+| ~:callback-port~ | A fixed port for the login redirect, when the client needs one.  |
+| ~:scopes~        | OAuth scopes, a list of strings.  The default is what the server advertises. |
+
+For the auth-source example, ~~/.authinfo.gpg~ has a line such as:
+
+#+begin_example
+machine mcp.example.com password YOUR-API-KEY
+#+end_example
+
+Only the global value of ~emagent-mcp-servers~ counts.  A
+directory-local value (=.dir-locals.el=) cannot add servers, so a
+project cannot send your credentials to a server of its choice.  The
+option is marked risky for the same reason.
+
+You can also use =M-x customize-group RET emagent-mcp=.  The group
+has these options:
+
+| Option                        | Meaning                                          |
+|-------------------------------+--------------------------------------------------|
+| ~emagent-mcp-servers~         | The servers, as above.                           |
+| ~emagent-oauth-store-file~    | Where OAuth tokens are kept (default =~/.emacs.d/emagent-oauth.plist=). |
+| ~emagent-oauth-login-timeout~ | Seconds that a login waits for the browser (default 300). |
+| ~emagent-oauth-request-timeout~ | Seconds that each request to an authorization server may take (default 30). |
+
+* Logging in
+
+=M-x emagent-mcp-login= asks for a server with ~:auth oauth2~ and then:
+
+1. finds the server's authorization server;
+2. registers emagent as a client, or uses ~:client-id~.  A registered
+   client is remembered for the next login;
+3. shows the authorization URL in the echo area and asks before it
+   opens your browser.  The question names the host;
+4. waits on =127.0.0.1= for the redirect, and checks its ~state~;
+5. exchanges the code for tokens and stores them.
+
+The redirect goes to =127.0.0.1=, so the browser must run on the same
+machine as Emacs.  When Emacs runs elsewhere (over SSH, say), forward
+the port, set ~:callback-port~ to keep it fixed, and open the URL
+from the echo area (or =*Messages*=) in your local browser.
+
+=M-x emagent-mcp-logout= forgets the tokens of a server.
+
+* Tokens
+
+Tokens are kept in ~emagent-oauth-store-file~, a plstore.  Access
+tokens, refresh tokens and client secrets are encrypted with GnuPG:
+to your key when ~plstore-encrypt-to~ is set, else with a passphrase
+that Emacs asks for.
+
+#+begin_src emacs-lisp
+(setq plstore-encrypt-to "YOUR-GPG-KEY-ID")
+#+end_src
+
+Agents get only the access token, as an =Authorization: Bearer=
+header.  The refresh token never leaves Emacs.  An opt-in ACP traffic
+log redacts the header values.
+
+* While you chat
+
+- *Session start*: emagent resolves the servers.  An expired access
+  token is refreshed first.
+- *Between turns*: when the token behind an open chat changes, the
+  chat closes and resumes its session with the new token before your
+  next prompt (it shows "Reconnecting MCP servers…").  That happens
+  after a login, a logout or a refresh, and when the token is about to
+  expire.  The transcript and the session stay.
+- *Agents that cannot close and resume*: they keep the old token
+  until you start a new chat.  The chat says so once.
+- *A refresh that fails*: the prompt goes out at once with the old
+  server set.  emagent tries the refresh again after five minutes.
+
+A server that emagent cannot use is left out of the session, with a
+note in the chat that says why: not logged in, no secret found in
+auth-source, an expired login, or a URL that is not https.  The
+session starts anyway.
+
+=C-c C-i= (~emagent-status~) lists each server and its credentials:
+static headers, logged in (with the expiry), token expired, or not
+logged in.
+
+* Example: Sondahub
+
+[[https://sondahub.com/mcp-server/][Sondahub]] runs a public MCP server
+for testing clients, with no API keys to set up.  It has two endpoints,
+which make a good first check of your setup:
+
+| Endpoint                              | Auth      | Good for                                 |
+|---------------------------------------+-----------+------------------------------------------|
+| =https://api.sondahub.com/mcp=        | none      | Does the agent reach the server at all?  |
+| =https://api.sondahub.com/mcp/secure= | OAuth 2.1 | Does the whole login work end to end?    |
+
+The secure endpoint follows the MCP authorization specification step
+by step: a 401 that points at protected resource metadata, server
+metadata, client registration, PKCE and resource indicators.
+
+#+begin_src emacs-lisp
+(setq emagent-mcp-servers
+      '((sondaopen :url "https://api.sondahub.com/mcp")
+        (sonda :url "https://api.sondahub.com/mcp/secure" :auth oauth2)))
+#+end_src
+
+1. Run =M-x emagent-mcp-login RET sonda= and approve the login in
+   your browser.  The echo area says
+   "Logged in to emagent-sonda; open chats use it from their next
+   prompt".
+2. Open a chat (=M-x emagent=) with Claude or Codex.  =C-c C-i= lists
+   both servers; =emagent-sonda= shows "OAuth: logged in, token
+   expires …".
+3. Ask:
+
+   #+begin_quote
+   Call the echo tool of the emagent-sondaopen MCP server with the
+   message "hello".
+   #+end_quote
+
+   The agent calls =echo= and answers "hello".  If it says that it
+   has no such tool,
+   the agent did not connect to the server (see
+   [[*Troubleshooting][Troubleshooting]]).
+4. Ask:
+
+   #+begin_quote
+   Call the whoami tool of the emagent-sonda MCP server and show me
+   its result.
+   #+end_quote
+
+   =whoami= reports the token that the agent sent: =authenticated:
+   true=, the client id that emagent registered, the scopes
+   =mcp:read mcp:write= and the audience
+   =https://api.sondahub.com/mcp/secure=, which shows that the token
+   is bound to this server.
+
+Its write tools (orders, transfers, bookings) are simulated, and
+reads return sample data.  Don't send it private
+data: it is public.  =M-x emagent-mcp-logout RET sonda= forgets the
+tokens when you are done.
+
+* Troubleshooting
+
+- *emagent-NAME left out: not logged in* :: Run
+  =M-x emagent-mcp-login=.
+- *The login expired* :: The server rejected the refresh token.  Log
+  in again.
+- *No valid protected resource metadata found* :: The server does not
+  publish RFC 9728 metadata at its URL.  Check the URL: some services
+  have an older endpoint next to a current one, for example
+  =https://mcp.atlassian.com/v2/mcp= rather than =…/v1/mcp=.
+- *The server needs a pre-registered client: set :client-id* :: The
+  authorization server has no client registration.  Register a client
+  with the service and set ~:client-id~, and ~:callback-port~ if its
+  redirect URI has a fixed port.
+- *Cannot read …emagent-oauth.plist* :: The store could not be
+  decrypted, for example because the passphrase prompt was cancelled.
+  The next =M-x emagent-mcp-login= reads it again.
+
+To tell a server problem from a setup problem, try the public test
+server in [[*Example: Sondahub][Example: Sondahub]] first.

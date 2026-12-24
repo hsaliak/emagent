@@ -2,6 +2,33 @@
 
 Notable changes to ~emagent~ and ~emagent-acp~.
 
+* 2026-12-23
+
+- Raise the pause limit of ~make bench~ to 25 ms in every benchmark.
+  GC still counts: one batch GC inside a run takes 14-24 ms, so the
+  15 ms limit failed on GC alone.  See =docs/benchmarks.org=.
+- Add ~emagent-mcp-servers~: remote (HTTP) MCP servers that every
+  chat session gets in the ACP ~mcpServers~ of ~session/new~,
+  ~session/load~ and ~session/resume~, on agents that advertise
+  ~mcpCapabilities.http~.  Servers use no credentials, static headers
+  (literal or from ~auth-source~), or OAuth.
+- Add ~emagent-mcp-login~ and ~emagent-mcp-logout~: a native OAuth login
+  for MCP servers with discovery (RFC 9728, RFC 8414), Dynamic Client
+  Registration, PKCE S256, a loopback redirect and resource indicators.
+  Tokens are kept GnuPG-encrypted in ~emagent-oauth-store-file~ and
+  refreshed when a session starts.  Each request to an authorization
+  server gives up after ~emagent-oauth-request-timeout~ seconds.
+- Reconnect an idle chat (~session/close~, then ~session/resume~) before
+  its next prompt when its MCP tokens changed or are about to expire.
+  A refresh that fails sends the prompt without a reconnect.  Add
+  ~emagent-acp-session-reconnect~ (with new MCP servers and an optional
+  system prompt) and ~emagent-acp-session-reconnectable-p~ to the client
+  library for this.
+- Show the MCP servers and their login state in ~emagent-status~.
+- Add the MCP guide, =docs/mcp.org=, linked from the README and the
+  website, with a worked example against the public Sondahub test
+  server.  The tutorial gains a section on MCP servers.
+
 * 2026-12-22
 
 - Add Rovo CLI to ~emagent-agents~ with the command ~rovo acp~.
