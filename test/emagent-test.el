@@ -1818,6 +1818,196 @@ except the spinner, which never runs."
                          text))))
           (kill-buffer status))))))
 
+(ert-deftest emagent-json-text-formats-and-caches-raw-input ()
+  "Pure-Elisp `emagent--json-text' formats ACP values and caches tool inputs."
+  (should (equal (emagent--json-text "raw") "raw"))
+  (should (equal (emagent--json-text nil) "{}"))
+  (should (equal (emagent--json-text []) "[]"))
+  (should (equal (emagent--json-text
+                  (list :cmd "a\"b\nc" :args ["x" 1] :empty []
+                        :obj nil :no :false :yes t :nilv :null
+                        :nested (list :k 2)))
+                 (concat "{\n"
+                         "  \"cmd\": \"a\\\"b\\nc\",\n"
+                         "  \"args\": [\n"
+                         "    \"x\",\n"
+                         "    1\n"
+                         "  ],\n"
+                         "  \"empty\": [],\n"
+                         "  \"obj\": {},\n"
+                         "  \"no\": false,\n"
+                         "  \"yes\": true,\n"
+                         "  \"nilv\": null,\n"
+                         "  \"nested\": {\n"
+                         "    \"k\": 2\n"
+                         "  }\n"
+                         "}")))
+  (should (equal (emagent--json-text (list :msg "é中🙂" :café "naïve"))
+                 "{\n  \"msg\": \"é中🙂\",\n  \"café\": \"naïve\"\n}"))
+  (should (equal (concat "** ✓ " (emagent--json-text (list :msg "é中🙂")))
+                 "** ✓ {\n  \"msg\": \"é中🙂\"\n}"))
+  ;; Raw-input cache reuses formatted output across unchanged tool patches.
+  (emagent-test-with-chat chat
+    (let* ((view (emagent-test-chat-view chat))
+           (calls 0)
+           (orig (symbol-function 'emagent--json-text)))
+      (cl-letf (((symbol-function 'emagent--json-text)
+                 (lambda (obj) (cl-incf calls) (funcall orig obj))))
+        (emagent-test--prompt chat "x")
+        (emagent-test--update chat :sessionUpdate "tool_call" :toolCallId "t1"
+                              :title "Run" :status "pending"
+                              :rawInput '(:command "ls"))
+        (emagent-test--render chat)
+        (should (= calls 1))
+        (emagent-test--update chat :sessionUpdate "tool_call_update" :toolCallId "t1"
+                              :status "in_progress")
+        (emagent-test--render chat)
+        (should (= calls 1))
+        (emagent-test--update chat :sessionUpdate "tool_call_update" :toolCallId "t1"
+                              :status "completed" :rawInput '(:command "pwd"))
+        (emagent-test--render chat)
+        (should (= calls 2))))))
+
+(ert-deftest emagent-diff-text-handles-deletions-and-identical-inputs ()
+  "`emagent--diff-text' formats deletions, trailing blank lines, and no-op hunks."
+  (should (equal (emagent--diff-text "f" "a\nb\nc\n" "a\n")
+                 "--- f\n+++ f\n@@ -2,2 +2,0 @@\n-b\n-c\n"))
+  (should (equal (emagent--diff-text "f" "a\nb\n" "a\nb\n")
+                 "--- f\n+++ f\n@@ -3,0 +3,0 @@\n"))
+  (should (equal (emagent--diff-lines "\n\n") '("" "")))
+  (should (equal (emagent--diff-text "f" "a\n" "a\n\n")
+                 "--- f\n+++ f\n@@ -2,0 +2,1 @@\n+\n")))
+
+(ert-deftest emagent-render-budget-defers-reopen-ops ()
+  "Non-forced `emagent--render' respects `emagent-render-budget' and resumes."
+  (emagent-test-with-chat chat
+    (let* ((session (emagent-test-chat-session chat))
+           (conn (emagent-test-chat-connection chat)))
+      (emagent-test--prompt chat "x")
+      (dotimes (i 8)
+        (emagent-test--update chat :sessionUpdate "tool_call"
+                              :toolCallId (format "b%d" i)
+                              :title (format "Tool %d" i)
+                              :status "completed"
+                              :rawInput (list :n i)))
+      (emagent-test--end-turn chat)
+      (let ((view2 (emagent--make-view conn temporary-file-directory))
+            (emagent-render-budget 0.0))
+        (unwind-protect
+            (progn
+              (emagent--attach view2 session)
+              ;; First budgeted pass renders at least one op, defers the rest.
+              (emagent--render view2)
+              (should (emagent--view-ops view2))
+              (should (emagent--view-timer view2))
+              ;; Forced render drains all remaining ops in order and folds tools.
+              (emagent--render view2 t)
+              (should-not (emagent--view-ops view2))
+              (with-current-buffer (emagent--view-buffer view2)
+                (should (= 8 (how-many "^\\*\\* ✓ Tool " (point-min) (point-max))))
+                (goto-char (point-min))
+                (re-search-forward "^\\*\\* ✓ Tool 0")
+                (should (emagent--folded-p (line-beginning-position)))))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+            (kill-buffer (emagent--view-buffer view2))))))))
+
+(ert-deftest emagent-font-lock-native-src-skips-element-reparse ()
+  "Native src fontification in `emagent-mode' keeps faces without O(N) reparse."
+  (emagent-test-with-chat chat
+    (let ((buf (emagent--view-buffer (emagent-test-chat-view chat)))
+          (parsed 0))
+      (with-current-buffer buf
+        (font-lock-mode 1))
+      (emagent-test--prompt chat "x")
+      (emagent-test--update chat :sessionUpdate "agent_message_chunk"
+                            :content '(:type "text"
+                                       :text "```elisp\n(defun foo (x) x)\n```\n"))
+      (emagent-test--end-turn chat)
+      (with-current-buffer buf
+        (cl-letf (((symbol-function 'org-element-at-point)
+                   (lambda (&rest _) (cl-incf parsed) nil)))
+          (font-lock-ensure (point-min) (point-max)))
+        (should (= parsed 0))
+        (goto-char (point-min))
+        (re-search-forward "(defun ")
+        (let ((face (get-text-property (1+ (match-beginning 0)) 'face)))
+          (should (or (eq face 'font-lock-keyword-face)
+                      (and (listp face) (memq 'font-lock-keyword-face face)))))))
+    ;; Plain org-mode buffers are unaffected by the scoped advice.
+    (with-temp-buffer
+      (let ((org-inhibit-startup t)) (org-mode))
+      (let ((org-src-preserve-indentation t))
+        (should-not (emagent--org-src-preserve-indentation-p nil))))))
+
+(ert-deftest emagent-render-skips-mode-line-on-text-only-chunks ()
+  "Pure `message-append' renders skip redundant `emagent--update-mode-line'."
+  (emagent-test-with-chat chat
+    (let* ((view (emagent-test-chat-view chat))
+           (updates 0)
+           (orig (symbol-function 'emagent--update-mode-line)))
+      (cl-letf (((symbol-function 'emagent--update-mode-line)
+                 (lambda (v) (cl-incf updates) (funcall orig v))))
+        (emagent-test--prompt chat "x")
+        (emagent-test--update chat :sessionUpdate "agent_message_chunk"
+                              :content '(:type "text" :text "first\n"))
+        (emagent--render view)
+        (let ((after-new updates))
+          (should (> after-new 0))
+          ;; Subsequent pure text chunks do not trigger mode-line updates.
+          (emagent-test--update chat :sessionUpdate "agent_message_chunk"
+                                :content '(:type "text" :text "second\n"))
+          (emagent--render view)
+          (should (= updates after-new))
+          ;; Forced render and tool updates do update mode-line.
+          (emagent--render view t)
+          (should (= updates (1+ after-new))))
+        (should (string-search "first\nsecond\n" (emagent-test--body chat)))))))
+
+(ert-deftest emagent-terminal-tool-uses-bounded-tail-until-expanded ()
+  "Unexpanded terminal tools read only a bounded tail; expanding shows all."
+  (let ((emagent-acp-terminal--table (make-hash-table :test #'equal))
+        (emagent-tool-output-lines 3))
+    (emagent-test-with-chat chat
+      (let* ((view (emagent-test-chat-view chat))
+             (term (emagent-acp-terminal--make
+                    :id "term-tail" :session (emagent-test-chat-session chat)
+                    :limit (* 1024 1024)))
+             (tail-calls 0)
+             (output-calls 0)
+             (orig-tail (symbol-function 'emagent-acp-terminal-tail))
+             (orig-output (symbol-function 'emagent-acp-terminal-output)))
+        (puthash "term-tail" term emagent-acp-terminal--table)
+        (emagent-acp-terminal--append
+         term (concat "EARLY-PREFIX-" (make-string 2000 ?x) "-TAIL-END\n"))
+        (cl-letf (((symbol-function 'emagent-acp-terminal-tail)
+                   (lambda (tm max-bytes)
+                     (cl-incf tail-calls)
+                     (funcall orig-tail tm max-bytes)))
+                  ((symbol-function 'emagent-acp-terminal-output)
+                   (lambda (tm)
+                     (cl-incf output-calls)
+                     (funcall orig-output tm))))
+          (emagent-test--prompt chat "x")
+          (emagent-test--update chat :sessionUpdate "tool_call" :toolCallId "t1"
+                                :title "Run" :status "in_progress"
+                                :content [(:type "terminal" :terminalId "term-tail")])
+          (emagent-test--render chat)
+          (should (> tail-calls 0))
+          (should (= output-calls 0))
+          ;; Single >1200-byte line is truncated to tail and still shows [show all].
+          (let ((body (emagent-test--body chat)))
+            (should-not (string-search "EARLY-PREFIX-" body))
+            (should (string-search "-TAIL-END" body))
+            (should (string-search "[show all]" body)))
+          ;; Expanding reads full output and drops the [show all] button.
+          (emagent--expand view "t1")
+          (emagent-test--render chat)
+          (should (> output-calls 0))
+          (let ((body (emagent-test--body chat)))
+            (should (string-search "EARLY-PREFIX-" body))
+            (should (string-search "-TAIL-END" body))
+            (should-not (string-search "[show all]" body))))))))
+
 (provide 'emagent-test)
 
 ;;; emagent-test.el ends here

@@ -9,7 +9,7 @@
 ;;
 ;; Hot path, by design:
 ;;
-;;   process filter -> split lines -> `json-parse-string' -> queue
+;;   process filter -> split lines -> `json-parse-buffer' -> queue
 ;;   timer          -> drain the queue for at most
 ;;                     `emagent-acp-drain-budget' seconds -> route
 ;;
@@ -82,7 +82,8 @@ routed in each drain."
            :documentation "Outgoing request id -> (METHOD SUCCESS ERROR).")
   (incoming (make-hash-table :test #'equal)
             :documentation "Incoming request id -> t, while not answered.")
-  (partial "" :documentation "Received text that has no newline yet.")
+  (partial-chunks nil
+                  :documentation "Received chunks without a newline yet, newest first.")
   (queue-head nil :documentation "First cons of the incoming queue.")
   (queue-tail nil :documentation "Last cons of the incoming queue.")
   (timer nil :documentation "The drain timer, while one is armed.")
@@ -113,32 +114,116 @@ routed in each drain."
     (setf (emagent-acp-rpc-timer rpc)
           (run-at-time (or delay 0) nil #'emagent-acp-rpc--drain rpc))))
 
+(defvar emagent-acp-rpc--parse-buffer nil
+  "Reusable hidden buffer for `json-parse-buffer' in `emagent-acp-rpc-receive'.")
+
+(defvar emagent-acp-rpc--parse-buffer-busy nil
+  "Non-nil while `emagent-acp-rpc--parse-buffer' is in use.")
+
+(defun emagent-acp-rpc-partial (rpc)
+  "Return the buffered text of RPC that has no newline yet."
+  (let ((chunks (emagent-acp-rpc-partial-chunks rpc)))
+    (cond ((null chunks) "")
+          ((null (cdr chunks)) (car chunks))
+          (t (apply #'concat (reverse chunks))))))
+
+(defun emagent-acp-rpc--parse-buffer ()
+  "Return the reusable hidden unibyte parse buffer, creating it if needed."
+  (unless (buffer-live-p emagent-acp-rpc--parse-buffer)
+    (setq emagent-acp-rpc--parse-buffer
+          (get-buffer-create " *emagent-acp-rpc-parse*"))
+    (with-current-buffer emagent-acp-rpc--parse-buffer
+      (set-buffer-multibyte nil)
+      (setq buffer-undo-list t)))
+  emagent-acp-rpc--parse-buffer)
+
+(defun emagent-acp-rpc--insert-utf8 (string)
+  "Insert STRING into the current unibyte parse buffer as UTF-8 bytes.
+Pure ASCII strings and unibyte UTF-8 strings insert directly."
+  (insert (if (and (multibyte-string-p string)
+                   (/= (length string) (string-bytes string)))
+              (encode-coding-string string 'utf-8)
+            string)))
+
+(defun emagent-acp-rpc--parse-current-line (line-start eol)
+  "Parse the JSON line between LINE-START and EOL in the current buffer.
+Return the parsed value, or a `:emagent-acp--parse-error' plist.
+Called only inside `emagent-acp-rpc-receive', whose `unwind-protect'
+widens and erases the scratch buffer on non-local exit."
+  (narrow-to-region line-start eol)
+  (goto-char line-start)
+  (prog1
+      (condition-case nil
+          (let ((object (emagent-acp-json-parse-buffer)))
+            (skip-chars-forward " \t\r")
+            (if (eobp)
+                object
+              (list :emagent-acp--parse-error
+                    (decode-coding-string (buffer-string) 'utf-8))))
+        ((json-parse-error json-end-of-file json-utf8-decode-error)
+         (list :emagent-acp--parse-error
+               (decode-coding-string (buffer-string) 'utf-8))))
+    (widen)))
+
+(defun emagent-acp-rpc--parse-buffer-lines (rpc chunks text)
+  "Insert CHUNKS (newest first) and TEXT in the current buffer, queuing on RPC.
+Any trailing partial fragment of TEXT after its last newline is
+saved back on RPC with its original encoding (multibyte or
+unibyte).  Return non-nil when any line was queued."
+  (let ((inhibit-modification-hooks t)
+        (queued nil))
+    (widen)
+    (erase-buffer)
+    (dolist (chunk (nreverse chunks))
+      (emagent-acp-rpc--insert-utf8 chunk))
+    (emagent-acp-rpc--insert-utf8 text)
+    (goto-char (point-max))
+    (let ((limit (progn (search-backward "\n") (point))))
+      (goto-char (point-min))
+      (while (< (point) limit)
+        (if (eq (char-after) ?\n)
+            (forward-char 1)
+          (let* ((line-start (point))
+                 (eol (line-end-position)))
+            (emagent-acp-rpc--enqueue
+             rpc (emagent-acp-rpc--parse-current-line line-start eol))
+            (setq queued t)
+            (goto-char (1+ eol)))))
+      (when (< (1+ limit) (point-max))
+        (setf (emagent-acp-rpc-partial-chunks rpc)
+              (list (if (= (length text) (string-bytes text))
+                        (substring text (- (length text)
+                                           (- (point-max) (1+ limit))))
+                      (decode-coding-string
+                       (buffer-substring-no-properties (1+ limit) (point-max))
+                       'utf-8))))))
+    (erase-buffer)
+    queued))
+
 (defun emagent-acp-rpc-receive (rpc text)
   "Accept TEXT that arrived from the peer of RPC.
 TEXT is any part of the stream.  Complete lines are parsed and
 queued; the rest waits for more text.  This is the process
 filter, so it does the minimum of work."
-  (let ((start 0)
-        (data (if (string-empty-p (emagent-acp-rpc-partial rpc))
-                  text
-                (concat (emagent-acp-rpc-partial rpc) text)))
-        pos queued)
-    (while (setq pos (string-search "\n" data start))
-      (when (> pos start)
-        (condition-case nil
-            (progn
-              (emagent-acp-rpc--enqueue
-               rpc (emagent-acp-json-parse (substring data start pos)))
-              (setq queued t))
-          ((json-parse-error json-end-of-file)
-           (emagent-acp-rpc--enqueue
-            rpc (list :emagent-acp--parse-error (substring data start pos)))
-           (setq queued t))))
-      (setq start (1+ pos)))
-    (setf (emagent-acp-rpc-partial rpc)
-          (if (= start 0) data (substring data start)))
-    (when queued
-      (emagent-acp-rpc--arm rpc))))
+  (if (not (string-search "\n" text))
+      (unless (string-empty-p text)
+        (push text (emagent-acp-rpc-partial-chunks rpc)))
+    (let ((chunks (emagent-acp-rpc-partial-chunks rpc))
+          (queued nil))
+      (setf (emagent-acp-rpc-partial-chunks rpc) nil)
+      (if emagent-acp-rpc--parse-buffer-busy
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (setq buffer-undo-list t)
+            (setq queued (emagent-acp-rpc--parse-buffer-lines rpc chunks text)))
+        (let ((emagent-acp-rpc--parse-buffer-busy t))
+          (with-current-buffer (emagent-acp-rpc--parse-buffer)
+            (unwind-protect
+                (setq queued (emagent-acp-rpc--parse-buffer-lines rpc chunks text))
+              (widen)
+              (erase-buffer)))))
+      (when queued
+        (emagent-acp-rpc--arm rpc)))))
 
 (defun emagent-acp-rpc--drain (rpc)
   "Route queued messages of RPC until the time budget is spent."
@@ -193,6 +278,16 @@ A handler error must not stop the drain."
      (emagent-acp-rpc--log rpc 'fault (format "handler error: %S" err))
      nil)))
 
+(defun emagent-acp-rpc--call-notification (rpc handler method params)
+  "Call notification HANDLER with RPC, METHOD and PARAMS.
+Contains errors like `emagent-acp-rpc--call' without `&rest' list
+allocation on the hot notification path."
+  (condition-case-unless-debug err
+      (funcall handler rpc method params)
+    (error
+     (emagent-acp-rpc--log rpc 'fault (format "handler error: %S" err))
+     nil)))
+
 (defun emagent-acp-rpc--route (rpc message)
   "Route one parsed MESSAGE of RPC."
   (if (or (not (listp message)) (null message))
@@ -201,28 +296,28 @@ A handler error must not stop the drain."
 
 (defun emagent-acp-rpc--route-object (rpc message)
   "Route one parsed MESSAGE of RPC, which is a JSON object."
-  (let ((method (plist-get message :method))
-        (id (plist-get message :id)))
-    (cond
-     ((plist-member message :emagent-acp--parse-error)
-      (emagent-acp-rpc--fault rpc 'parse-error
-                              (plist-get message :emagent-acp--parse-error)))
-     ;; A request from the peer.
-     ((and (stringp method) (plist-member message :id))
-      (if (or (stringp id) (integerp id))
-          (emagent-acp-rpc--incoming-request
-           rpc id method (plist-get message :params))
-        (emagent-acp-rpc--fault rpc 'bad-request-id message)))
-     ;; A notification from the peer.
-     ((stringp method)
-      (if-let* ((handler (emagent-acp-rpc-notification-handler rpc)))
-          (emagent-acp-rpc--call rpc handler rpc method
-                                 (plist-get message :params))))
-     ;; A response to one of our requests.
-     ((or (plist-member message :result) (plist-member message :error))
-      (emagent-acp-rpc--response rpc id message))
-     (t
-      (emagent-acp-rpc--fault rpc 'unknown-message message)))))
+  (if (eq (car message) :emagent-acp--parse-error)
+      (emagent-acp-rpc--fault rpc 'parse-error (cadr message))
+    (let ((method (plist-get message :method))
+          (id-tail (plist-member message :id)))
+      (cond
+       ;; A request from the peer.
+       ((and (stringp method) id-tail)
+        (let ((id (cadr id-tail)))
+          (if (or (stringp id) (integerp id))
+              (emagent-acp-rpc--incoming-request
+               rpc id method (plist-get message :params))
+            (emagent-acp-rpc--fault rpc 'bad-request-id message))))
+       ;; A notification from the peer.
+       ((stringp method)
+        (when-let* ((handler (emagent-acp-rpc-notification-handler rpc)))
+          (emagent-acp-rpc--call-notification
+           rpc handler method (plist-get message :params))))
+       ;; A response to one of our requests.
+       ((or (plist-member message :result) (plist-member message :error))
+        (emagent-acp-rpc--response rpc (cadr id-tail) message))
+       (t
+        (emagent-acp-rpc--fault rpc 'unknown-message message))))))
 
 (defun emagent-acp-rpc--response (rpc id message)
   "Deliver the response MESSAGE with ID to its waiting request of RPC."

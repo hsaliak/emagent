@@ -6,6 +6,7 @@
 ;; Assisted-by: Emagent/Codex:gpt-6
 ;; Assisted-by: Codex:gpt-6
 ;; Assisted-by: Emagent/Codex:gpt-6.3-astra
+;; Assisted-by: Antigravity:Gemini-Neon
 ;; Maintainer: hsaliak <https://github.com/hsaliak>
 ;; Version: 0.1.0
 ;; URL: https://github.com/hsaliak/emagent
@@ -37,7 +38,6 @@
 (require 'subr-x)
 (require 'button)
 (require 'imenu)
-(require 'json)
 (require 'org)
 (require 'project)
 (require 'url-util)
@@ -48,10 +48,20 @@
 (require 'emagent-mcp)
 (require 'emagent-org)
 
+(defvar org-src-preserve-indentation)
+
 ;;;; Options
 
 (defcustom emagent-render-interval 0.05
   "Seconds between two renders of one chat buffer."
+  :type 'number
+  :group 'emagent)
+
+(defcustom emagent-render-budget 0.01
+  "Maximum seconds a non-forced render pass may spend on queued operations.
+When more operations remain, rendering stops so Emacs can redisplay and
+read input, and resumes immediately from a timer.  At least one
+operation is rendered per pass."
   :type 'number
   :group 'emagent)
 
@@ -321,6 +331,8 @@ The input area of the prompt follows it, up to the end of the buffer.")
   (plan nil :documentation "Section key of the plan of this turn.")
   (expanded (make-hash-table :test #'equal)
             :documentation "Tool ids whose output is shown in full.")
+  (tool-inputs (make-hash-table :test #'equal)
+               :documentation "Tool id -> (RAW-INPUT . FORMATTED-JSON).")
   (terminals (make-hash-table :test #'equal)
              :documentation "terminalId -> listener function.")
   (input nil :documentation "Marker at the start of the text that the user types.
@@ -582,9 +594,59 @@ Renders are coalesced: an armed timer is kept."
           (run-at-time (or delay emagent-render-interval) nil
                        #'emagent--render view))))
 
+(defun emagent--dirty-start (view before)
+  "Return the lowest buffer position among BEFORE and dirty sections of VIEW."
+  (let ((start before)
+        (regions (emagent--view-regions view)))
+    (dolist (key (emagent--view-dirty view))
+      (when-let* ((region (gethash key regions)))
+        (setq start (min start (marker-position (car region))))))
+    start))
+
+(defun emagent--render-ops (view ops deadline)
+  "Render OPS of VIEW until DEADLINE (or all when DEADLINE is nil).
+Return (REMAINING . HAS-NON-TEXT) where REMAINING is the list of ops
+not yet rendered and HAS-NON-TEXT is non-nil when any non-text op ran."
+  (let ((remaining ops)
+        (texts nil)
+        (has-non-text nil)
+        (more t))
+    (while (and more remaining)
+      (let ((op (pop remaining)))
+        (if (stringp op)
+            (push op texts)
+          (when texts
+            (emagent--render-chunks view texts)
+            (setq texts nil))
+          (setq has-non-text t)
+          (emagent--render-op view op)
+          (when (and deadline remaining (>= (float-time) deadline))
+            (setq more nil)))))
+    (when texts
+      (emagent--render-chunks view texts))
+    (cons remaining has-non-text)))
+
+(defun emagent--render-body (view ops change-beg output deadline force)
+  "Execute transcript mutations of VIEW within CHANGE-BEG..OUTPUT.
+OPS, DEADLINE and FORCE are as in `emagent--render'.  Return
+\(REMAINING . HAS-NON-TEXT)."
+  (let (result)
+    (org-fold-core-ignore-modifications
+      (combine-change-calls change-beg output
+        (save-excursion
+          (setq result (emagent--render-ops view ops deadline))
+          (if (car result)
+              (setf (emagent--view-ops view)
+                    (nconc (emagent--view-ops view) (nreverse (car result))))
+            (emagent--patch-dirty view)
+            (emagent--flush-partial view force))))
+      (emagent--protect-transcript view)
+      (emagent--trim view))
+    result))
+
 (defun emagent--render (view &optional force)
   "Render the queued operations of VIEW into its buffer.
-FORCE shows an incomplete line at once."
+FORCE renders every queued operation and shows an incomplete line at once."
   (when-let* ((timer (emagent--view-timer view)))
     (cancel-timer timer)
     (setf (emagent--view-timer view) nil))
@@ -597,10 +659,15 @@ FORCE shows an incomplete line at once."
                ;; Point at the end of the transcript follows new text; point
                ;; in the input moves with it, as the text goes in before it.
                (follow-point (= (point) output))
-               (follow (seq-filter (lambda (w) (= (window-point w) output))
-                                   (get-buffer-window-list buffer nil t)))
+               (windows (get-buffer-window-list buffer nil t))
+               (follow (and windows
+                            (seq-filter (lambda (w) (= (window-point w) output))
+                                        windows)))
                (ops (nreverse (emagent--view-ops view)))
-               (texts nil))
+               (had-dirty (emagent--view-dirty view))
+               (change-beg (emagent--dirty-start view before))
+               (deadline (unless force (+ (float-time) emagent-render-budget)))
+               result)
           (setf (emagent--view-ops view) nil)
           ;; The transcript is not part of the undo history of the input,
           ;; and the output marker advances only over transcript text.
@@ -608,26 +675,16 @@ FORCE shows an incomplete line at once."
           (let ((inhibit-read-only t)
                 (buffer-undo-list t)
                 (emagent--touched before))
-            (save-excursion
-              (dolist (op ops)
-                (if (stringp op)
-                    (push op texts)
-                  (when texts
-                    (emagent--render-chunks view texts)
-                    (setq texts nil))
-                  (emagent--render-op view op)))
-              (when texts
-                (emagent--render-chunks view texts))
-              (emagent--patch-dirty view)
-              (emagent--flush-partial view force))
-            (emagent--protect-transcript view)
-            (emagent--trim view))
+            (setq result (emagent--render-body
+                          view ops change-beg output deadline force)))
           (set-marker-insertion-type output nil)
           (emagent--shift-undo (- (buffer-size) size) before)
           (when follow-point (goto-char output))
           (dolist (window follow) (set-window-point window output))
           (unless (= (buffer-size) size) (emagent--keep-input-visible view))
-          (emagent--update-mode-line view))))))
+          (when (car result) (emagent--schedule view 0))
+          (when (or force (cdr result) had-dirty)
+            (emagent--update-mode-line view)))))))
 
 ;;;; Bounded transcript
 
@@ -718,7 +775,8 @@ Forget the regions that were deleted."
                  (set-marker (car region) nil)
                  (set-marker (cdr region) nil)
                  (when (eq (car key) 'tool)
-                   (remhash (cadr key) (emagent--view-expanded view)))
+                   (remhash (cadr key) (emagent--view-expanded view))
+                   (remhash (cadr key) (emagent--view-tool-inputs view)))
                  (remhash key (emagent--view-regions view))))
              (emagent--view-regions view))
     (goto-char (point-min))
@@ -799,27 +857,17 @@ undo records, so the records of the input must move with it."
   "Insert TEXT at point with the transcript ROLE property."
   (insert (if role (propertize text 'emagent-role role) text)))
 
-(defconst emagent--terminal-control-regexp
-  (rx (in "\0-\b" "\v\f\r" "\016-\037" "\177"))
-  "Regexp matching C0 control characters (except TAB and LF) and DEL.")
-
 (defun emagent--clean (text)
   "Return TEXT with terminal control sequences neutralized."
-  (if (string-match-p emagent--terminal-control-regexp text)
-      (emagent-acp-terminal-display-text text)
-    text))
+  (emagent-acp-terminal-display-text text))
 
-(defun emagent--convert (view line)
-  "Convert the Markdown LINE of the current message of VIEW.
-LINE continues an incomplete line when the output is not at a line start."
-  (let ((converter (emagent--view-converter view)))
-    (if (emagent--view-line-start view)
-        (emagent-org-convert-line converter line)
-      ;; The start of the line was shown already, so only inline
-      ;; markup applies, and not inside a fence.
-      (if (emagent-org-converter-fence converter)
-          line
-        (emagent-org--inline line)))))
+(defun emagent--insert-converted (view text role)
+  "Convert Markdown TEXT for VIEW and insert it at point with ROLE."
+  (let ((start (point)))
+    (emagent-org-insert-converted
+     (emagent--view-converter view) text (not (emagent--view-line-start view)))
+    (when (and role (< start (point)))
+      (put-text-property start (point) 'emagent-role role))))
 
 (defun emagent--render-chunks (view chunks)
   "Render a nonempty list of CHUNKS, newest first, into VIEW."
@@ -842,25 +890,14 @@ The incomplete last line waits in the partial slot."
       (if (null end)
           (setf (emagent--view-partial view) data)
         (let* ((next (1+ end))
-               ;; Include the last newline: `string-lines' drops its final
-               ;; terminator but preserves each blank physical line.  Its
-               ;; literal search avoids regexp match data for every line.
-               (lines (string-lines (emagent--clean (substring data 0 next))))
-               (tail lines))
+               (len (length data))
+               (complete (if (= next len) data (substring data 0 next))))
           (setf (emagent--view-partial view)
-                (if (= next (length data)) "" (substring data next)))
+                (if (= next len) "" (substring data next)))
           (goto-char (emagent--view-output view))
-          (while tail
-            (setcar tail (emagent--convert view (car tail)))
-            (setf (emagent--view-line-start view) t)
-            (setq tail (cdr tail)))
-          ;; The final empty entry restores the last newline when joining.
-          (let ((output (mapconcat #'identity (nconc lines (list "")) "\n")))
-            ;; OUTPUT was just allocated.  Tag it without making another
-            ;; copy of the whole batch.
-            (put-text-property 0 (length output) 'emagent-role
-                               (emagent--view-role view) output)
-            (insert output)))))))
+          (emagent--insert-converted view (emagent--clean complete)
+                                     (emagent--view-role view))
+          (setf (emagent--view-line-start view) t))))))
 
 (defconst emagent--structure-lead-regexp
   (rx bos (* (in " \t")) (in "`~#*:,|"))
@@ -883,8 +920,8 @@ fence, heading or drawer) waits for its line end."
                   emagent-flush-delay))
           (progn
             (goto-char (emagent--view-output view))
-            (emagent--insert (emagent--convert view (emagent--clean partial))
-                             (emagent--view-role view))
+            (emagent--insert-converted view (emagent--clean partial)
+                                       (emagent--view-role view))
             (setf (emagent--view-partial view) ""
                   (emagent--view-line-start view) nil))
         (emagent--schedule view emagent-flush-delay)))))
@@ -925,7 +962,7 @@ fence, heading or drawer) waits for its line end."
     (goto-char (emagent--view-output view))
     (let ((partial (emagent--view-partial view)))
       (unless (string-empty-p partial)
-        (emagent--insert (emagent--convert view (emagent--clean partial)) role)
+        (emagent--insert-converted view (emagent--clean partial) role)
         (setf (emagent--view-line-start view) nil)))
     (unless (emagent--view-line-start view) (insert "\n"))
     (when-let* ((close (emagent-org-converter-close (emagent--view-converter view))))
@@ -1065,17 +1102,23 @@ When no window shows the chat, say in the echo area that it ended."
   (puthash id t (emagent--view-expanded view))
   (emagent--mark-dirty view (list 'tool id)))
 
-(defun emagent--block (header text view id &optional tail)
+(defun emagent--tool-output-limit (view id)
+  "Return the unexpanded byte/character cap for tool ID in VIEW, or nil."
+  (when (and emagent-tool-output-lines
+             (not (gethash id (emagent--view-expanded view))))
+    (* 400 emagent-tool-output-lines)))
+
+(defun emagent--block (header text view id &optional tail truncated)
   "Return an Org block HEADER (\"example\", \"src json\"...) with TEXT.
 Long text is cut to `emagent-tool-output-lines' lines unless the
 tool ID of VIEW is expanded; TAIL keeps the last lines instead of
-the first.  A button shows all."
+the first.  TRUNCATED non-nil means TEXT was already shortened by
+the caller and should still offer a button to show all."
   (if (or (null text) (string-empty-p text))
       ""
-    (let* ((max (and (not (gethash id (emagent--view-expanded view)))
-                     emagent-tool-output-lines))
+    (let* ((limit (emagent--tool-output-limit view id))
+           (max (and limit emagent-tool-output-lines))
            ;; Do not split a huge string to show a few lines of it.
-           (limit (and max (* 400 max)))
            (long (and limit (> (length text) limit)))
            (text (if long
                      (if tail (substring text (- limit)) (substring text 0 limit))
@@ -1089,24 +1132,71 @@ the first.  A button shows all."
       (concat "#+begin_" header "\n"
               (mapconcat #'emagent-org-escape-block-line shown "\n")
               "\n#+end_" (car (split-string header)) "\n"
-              (if (or cut long)
+              (if (or cut long truncated)
                   (concat (buttonize "[show all]" (lambda (_) (emagent--expand view id)))
                           "\n")
                 "")))))
+
+(defun emagent--json-array (vector indent)
+  "Format JSON array VECTOR with 2-space indentation starting at INDENT."
+  (if (= (length vector) 0)
+      "[]"
+    (let* ((next (+ indent 2))
+           (pad (make-string next ?\s))
+           (parts nil))
+      (dotimes (i (length vector))
+        (push (concat pad (emagent--json-format (aref vector i) next)) parts))
+      (concat "[\n" (string-join (nreverse parts) ",\n")
+              "\n" (make-string indent ?\s) "]"))))
+
+(defun emagent--json-object (plist indent)
+  "Format JSON object PLIST with 2-space indentation starting at INDENT."
+  (let* ((next (+ indent 2))
+         (pad (make-string next ?\s))
+         (parts nil)
+         (tail plist))
+    (while tail
+      (let* ((key (car tail))
+             (name (if (keywordp key)
+                       (substring (symbol-name key) 1)
+                     (format "%s" key))))
+        (push (concat pad (emagent-acp-json-serialize name)
+                      ": " (emagent--json-format (cadr tail) next))
+              parts)
+        (setq tail (cddr tail))))
+    (concat "{\n" (string-join (nreverse parts) ",\n")
+            "\n" (make-string indent ?\s) "}")))
+
+(defun emagent--json-format (object indent)
+  "Format ACP JSON OBJECT recursively starting at INDENT spaces."
+  (cond
+   ((null object) "{}")
+   ((eq object :null) "null")
+   ((eq object :false) "false")
+   ((eq object t) "true")
+   ((vectorp object) (emagent--json-array object indent))
+   ((consp object) (emagent--json-object object indent))
+   (t (emagent-acp-json-serialize object))))
 
 (defun emagent--json-text (object)
   "Return OBJECT as indented JSON text, or OBJECT when it is a string."
   (if (stringp object)
       object
-    (let ((json (emagent-acp-json-serialize object)))
-      (if (> (length json) 20000)
-          json
-        (or (ignore-error (json-error json-parse-error end-of-file)
-              (with-temp-buffer
-                (insert json)
-                (json-pretty-print-buffer)
-                (buffer-string)))
-            json)))))
+    (let ((text (emagent--json-format object 0)))
+      (if (and (not (multibyte-string-p text))
+               (string-match-p "[\200-\377]" text))
+          (decode-coding-string text 'utf-8)
+        text))))
+
+(defun emagent--tool-raw-input (view id raw-input)
+  "Return formatted JSON for tool ID's RAW-INPUT in VIEW, reusing cache."
+  (let* ((cache (emagent--view-tool-inputs view))
+         (entry (gethash id cache)))
+    (if (and entry (eq (car entry) raw-input))
+        (cdr entry)
+      (let ((formatted (emagent--json-text raw-input)))
+        (puthash id (cons raw-input formatted) cache)
+        formatted))))
 
 (defun emagent--relative (view path)
   "Return PATH relative to the directory of VIEW when it is inside.
@@ -1136,7 +1226,7 @@ report resolved paths."
   "Return the lines of TEXT; a final newline does not add an empty line."
   (if (or (null text) (string-empty-p text))
       nil
-    (split-string (string-remove-suffix "\n" text) "\n")))
+    (string-lines text)))
 
 (defun emagent--diff-text (path old new)
   "Return a unified diff of OLD to NEW text for PATH.
@@ -1152,8 +1242,8 @@ Common leading and trailing lines are left out; the rest is one hunk."
       (concat (format "--- %s\n+++ %s\n@@ -%d,%d +%d,%d @@\n"
                       (if (stringp old) path "/dev/null") path
                       (1+ skip) (length ra) (1+ skip) (length rb))
-              (mapconcat (lambda (line) (concat "-" line "\n")) (nreverse ra) "")
-              (mapconcat (lambda (line) (concat "+" line "\n")) (nreverse rb) "")))))
+              (if ra (concat "-" (string-join (nreverse ra) "\n-") "\n") "")
+              (if rb (concat "+" (string-join (nreverse rb) "\n+") "\n") "")))))
 
 (defun emagent--watch-terminal (view id terminal)
   "Patch the tool ID of VIEW when the client TERMINAL has output."
@@ -1163,6 +1253,20 @@ Common leading and trailing lines are left out; the rest is one hunk."
                         (emagent--mark-dirty view (list 'tool id)))))
         (puthash terminal-id listener (emagent--view-terminals view))
         (emagent-acp-terminal-subscribe terminal listener)))))
+
+(defun emagent--terminal-text (view id terminal)
+  "Return the Org output block and exit line for TERMINAL of tool ID in VIEW."
+  (let* ((limit (emagent--tool-output-limit view id))
+         (text (if limit
+                   (emagent-acp-terminal-tail terminal limit)
+                 (emagent-acp-terminal-output terminal)))
+         (truncated (and limit (> (emagent-acp-terminal-bytes terminal) limit))))
+    (concat (emagent--block "example" text view id t truncated)
+            (if-let* ((exit (emagent-acp-terminal-exit terminal)))
+                (format ": exit %s\n"
+                        (or (emagent-acp-json-value (plist-get exit :exitCode))
+                            (plist-get exit :signal)))
+              ""))))
 
 (defun emagent--content-text (view tool item)
   "Return the Org text of the ToolCallContent ITEM of TOOL in VIEW."
@@ -1195,13 +1299,7 @@ Common leading and trailing lines are left out; the rest is one hunk."
        (if-let* ((terminal (emagent-acp-terminal-get (plist-get item :terminalId))))
            (progn
              (emagent--watch-terminal view id terminal)
-             (concat (emagent--block "example" (emagent-acp-terminal-output terminal)
-                                     view id t)
-                     (if-let* ((exit (emagent-acp-terminal-exit terminal)))
-                         (format ": exit %s\n"
-                                 (or (emagent-acp-json-value (plist-get exit :exitCode))
-                                     (plist-get exit :signal)))
-                       "")))
+             (emagent--terminal-text view id terminal))
          ""))
       (_ ""))))
 
@@ -1261,7 +1359,9 @@ The output is the content, else the raw output, else nothing."
       'emagent-role 'tool)
      (mapconcat (lambda (location) (emagent--location-text view location))
                 (emagent-acp-tool-call-locations tool) "")
-     (if raw-input (emagent--block "src json" (emagent--json-text raw-input) view id) "")
+     (if raw-input
+         (emagent--block "src json" (emagent--tool-raw-input view id raw-input) view id)
+       "")
      (cond ((and content (> (length content) 0))
             (mapconcat (lambda (item) (emagent--content-text view tool item)) content ""))
            (raw-output (emagent--block (if (stringp raw-output) "example" "src json")
@@ -1997,6 +2097,25 @@ location; elsewhere it does what Org does."
   "d" (emagent--bind-when #'emagent--in-tool-p #'emagent-tool-diff)
   "s" (emagent--bind-when #'emagent--in-tool-p #'emagent-tool-toggle-output))
 
+(defun emagent--org-src-preserve-indentation-p (&optional node)
+  "Skip O(N) `org-element-at-point' when fontifying code in `emagent-mode'.
+Org's `org-src-font-lock-fontify-block' calls
+`org-src-preserve-indentation-p' with NODE nil for every source block,
+which parses from the enclosing heading even when
+`org-src-preserve-indentation' is already non-nil."
+  (and (null node)
+       (derived-mode-p 'emagent-mode)
+       org-src-preserve-indentation))
+
+(defun emagent--install-org-src-advice ()
+  "Install scoped `org-src' indentation advice on Org versions that need it."
+  (require 'org-src)
+  (when (and (fboundp 'org-src-preserve-indentation-p)
+             (not (advice-member-p #'emagent--org-src-preserve-indentation-p
+                                   'org-src-preserve-indentation-p)))
+    (advice-add 'org-src-preserve-indentation-p :before-until
+                #'emagent--org-src-preserve-indentation-p)))
+
 (define-derived-mode emagent-mode org-mode "emagent"
   "Major mode of emagent chat buffers.
 The buffer is an Org view of one ACP session.  The transcript is
@@ -2007,6 +2126,8 @@ read-only; type the next prompt below it and send it with
   (setq-local mode-line-process '(:eval (emagent--mode-line)))
   (setq-local header-line-format '(:eval (emagent--header-line)))
   (setq-local org-startup-folded 'showall)
+  (setq-local org-src-preserve-indentation t)
+  (emagent--install-org-src-advice)
   (add-hook 'emagent-mode-hook #'emagent--setup-imenu nil t)
   (add-hook 'completion-at-point-functions #'emagent-complete-command nil t)
   (yank-media-handler "image/.*" #'emagent-clipboard-yank-media)

@@ -7,10 +7,11 @@
 ;; The client side of `terminal/create', `terminal/output',
 ;; `terminal/wait_for_exit', `terminal/kill' and `terminal/release'.
 ;;
-;; Each terminal is one Emacs process.  Its output is kept in a string
-;; list with a byte count; when it passes `outputByteLimit', the
-;; oldest text is dropped at a character boundary.  Output is stored
-;; as received; `emagent-acp-terminal-display-text' neutralizes control
+;; Each terminal is one Emacs process.  Its output is kept in a
+;; circular ring buffer with a byte count; when it passes
+;; `outputByteLimit', the oldest text is dropped at a character
+;; boundary in O(1) amortized time per chunk.  Output is stored as
+;; received; `emagent-acp-terminal-display-text' neutralizes control
 ;; sequences for display.
 ;;
 ;; The working directory must be inside the session roots, or the user
@@ -51,8 +52,11 @@ non-nil to allow."
                (:copier nil))
   "One client terminal."
   (id nil) (session nil) (process nil)
-  (chunks nil :documentation "Output (TEXT . BYTES) conses, newest first.")
-  (bytes 0 :documentation "UTF-8 bytes in CHUNKS.")
+  (ring (make-vector 16 nil)
+        :documentation "Circular vector of (TEXT . BYTES) pairs, oldest at HEAD.")
+  (head 0 :documentation "Index of the oldest entry in RING.")
+  (count 0 :documentation "Number of live entries in RING.")
+  (bytes 0 :documentation "UTF-8 bytes in RING.")
   (limit nil :documentation "Maximum bytes to keep.")
   (truncated nil :documentation "Non-nil when output was dropped.")
   (exit nil :documentation "TerminalExitStatus plist when finished.")
@@ -71,9 +75,74 @@ Ids are unique across sessions.")
   "Return the terminal ID, or nil."
   (gethash id emagent-acp-terminal--table))
 
+(defun emagent-acp-terminal--ring-grow (terminal)
+  "Double the ring buffer capacity of TERMINAL."
+  (let* ((old (emagent-acp-terminal-ring terminal))
+         (cap (length old))
+         (head (emagent-acp-terminal-head terminal))
+         (count (emagent-acp-terminal-count terminal))
+         (new (make-vector (* 2 cap) nil)))
+    (dotimes (i count)
+      (aset new i (aref old (% (+ head i) cap))))
+    (setf (emagent-acp-terminal-ring terminal) new
+          (emagent-acp-terminal-head terminal) 0)))
+
+(defun emagent-acp-terminal--ring-push (terminal text bytes)
+  "Append (TEXT . BYTES) to the newest end of TERMINAL's ring."
+  (when (= (emagent-acp-terminal-count terminal)
+           (length (emagent-acp-terminal-ring terminal)))
+    (emagent-acp-terminal--ring-grow terminal))
+  (let* ((ring (emagent-acp-terminal-ring terminal))
+         (index (% (+ (emagent-acp-terminal-head terminal)
+                      (emagent-acp-terminal-count terminal))
+                   (length ring))))
+    (aset ring index (cons text bytes))
+    (cl-incf (emagent-acp-terminal-count terminal))))
+
+(defun emagent-acp-terminal--ring-pop (terminal)
+  "Drop the oldest entry from TERMINAL's ring."
+  (let* ((ring (emagent-acp-terminal-ring terminal))
+         (head (emagent-acp-terminal-head terminal)))
+    (aset ring head nil)
+    (setf (emagent-acp-terminal-head terminal) (% (1+ head) (length ring)))
+    (cl-decf (emagent-acp-terminal-count terminal))))
+
 (defun emagent-acp-terminal-output (terminal)
   "Return the retained output of TERMINAL."
-  (mapconcat #'car (reverse (emagent-acp-terminal-chunks terminal)) ""))
+  (let* ((ring (emagent-acp-terminal-ring terminal))
+         (cap (length ring))
+         (head (emagent-acp-terminal-head terminal))
+         (k (1- (emagent-acp-terminal-count terminal)))
+         (parts nil))
+    (while (>= k 0)
+      (push (car (aref ring (% (+ head k) cap))) parts)
+      (setq k (1- k)))
+    (if parts (apply #'concat parts) "")))
+
+(defun emagent-acp-terminal-tail (terminal max-bytes)
+  "Return at most the last MAX-BYTES UTF-8 bytes of TERMINAL's output.
+When MAX-BYTES is nil or at least the retained byte count, return
+the full output.  Otherwise slice only the newest chunks and cut
+the oldest included chunk at a UTF-8 character boundary."
+  (cond
+   ((or (null max-bytes) (>= max-bytes (emagent-acp-terminal-bytes terminal)))
+    (emagent-acp-terminal-output terminal))
+   ((<= max-bytes 0) "")
+   (t
+    (let* ((ring (emagent-acp-terminal-ring terminal))
+           (cap (length ring))
+           (head (emagent-acp-terminal-head terminal))
+           (k (1- (emagent-acp-terminal-count terminal)))
+           (got 0)
+           (parts nil))
+      (while (and (>= k 0) (< got max-bytes))
+        (let ((entry (aref ring (% (+ head k) cap))))
+          (push (car entry) parts)
+          (setq got (+ got (cdr entry))
+                k (1- k))))
+      (when (> got max-bytes)
+        (setcar parts (emagent-acp-terminal--drop-front (car parts) (- got max-bytes))))
+      (apply #'concat parts)))))
 
 (defsubst emagent-acp-terminal--char-bytes (char)
   "Return the number of UTF-8 bytes of CHAR."
@@ -92,29 +161,29 @@ At least EXCESS bytes are dropped.  ASCII text is cut directly."
 
 (defun emagent-acp-terminal--trim (terminal)
   "Drop the oldest output of TERMINAL until it fits its byte limit.
-Whole chunks are dropped from the old end; only the last of them
-is cut, at a character boundary.  The cost is proportional to the
-dropped text, not to the kept text."
+Whole chunks are dropped from the oldest end in O(1) time; only
+the crossing chunk is cut at a character boundary."
   (let ((limit (emagent-acp-terminal-limit terminal)))
-    (when (> (emagent-acp-terminal-bytes terminal) limit)
-      ;; CHUNKS is newest first: keep the prefix of the list that fits.
-      (let* ((head (emagent-acp-terminal-chunks terminal))
-             (cell head) (prev nil) (bytes 0))
-        (while (and cell (<= (+ bytes (cdar cell)) limit))
-          (setq bytes (+ bytes (cdar cell)) prev cell cell (cdr cell)))
-        (when cell
-          (let* ((text (caar cell))
-                 (part (emagent-acp-terminal--drop-front
-                        text (- (cdar cell) (- limit bytes))))
-                 (part-bytes (string-bytes part)))
-            (if (string-empty-p part)
-                (if prev (setcdr prev nil) (setq head nil))
-              (setcar cell (cons part part-bytes))
-              (setcdr cell nil)
-              (setq bytes (+ bytes part-bytes)))))
-        (setf (emagent-acp-terminal-chunks terminal) head
-              (emagent-acp-terminal-bytes terminal) bytes
-              (emagent-acp-terminal-truncated terminal) t)))))
+    (when limit
+      (while (and (> (emagent-acp-terminal-bytes terminal) limit)
+                  (> (emagent-acp-terminal-count terminal) 0))
+        (let* ((ring (emagent-acp-terminal-ring terminal))
+               (head (emagent-acp-terminal-head terminal))
+               (entry (aref ring head))
+               (chunk-bytes (cdr entry))
+               (excess (- (emagent-acp-terminal-bytes terminal) limit)))
+          (setf (emagent-acp-terminal-truncated terminal) t)
+          (if (<= chunk-bytes excess)
+              (progn
+                (emagent-acp-terminal--ring-pop terminal)
+                (cl-decf (emagent-acp-terminal-bytes terminal) chunk-bytes))
+            (let* ((part (emagent-acp-terminal--drop-front (car entry) excess))
+                   (part-bytes (string-bytes part)))
+              (if (string-empty-p part)
+                  (emagent-acp-terminal--ring-pop terminal)
+                (aset ring head (cons part part-bytes)))
+              (cl-decf (emagent-acp-terminal-bytes terminal)
+                       (- chunk-bytes part-bytes)))))))))
 
 (defun emagent-acp-terminal-subscribe (terminal listener)
   "Call LISTENER with (TERMINAL TEXT) on new output of TERMINAL.
@@ -135,10 +204,11 @@ TEXT is nil when the terminal has finished."
 
 (defun emagent-acp-terminal--append (terminal text)
   "Append TEXT to the output of TERMINAL and notify its listeners."
-  (let ((bytes (string-bytes text)))
-    (push (cons text bytes) (emagent-acp-terminal-chunks terminal))
-    (cl-incf (emagent-acp-terminal-bytes terminal) bytes))
-  (emagent-acp-terminal--trim terminal)
+  (unless (string-empty-p text)
+    (let ((bytes (string-bytes text)))
+      (emagent-acp-terminal--ring-push terminal text bytes)
+      (cl-incf (emagent-acp-terminal-bytes terminal) bytes))
+    (emagent-acp-terminal--trim terminal))
   (emagent-acp-terminal--notify terminal text))
 
 (defun emagent-acp-terminal--exit-status (process)
@@ -284,18 +354,61 @@ nF (`ESC' intermediate final), and two-byte escape sequences.")
   (rx (in "\0-\b" "\v\f\r" "\016-\037" "\177"))
   "Regexp matching C0 control characters (except TAB and LF) and DEL.")
 
+(defvar emagent-acp-terminal--display-buffer nil
+  "Reusable hidden buffer for `emagent-acp-terminal-display-text'.")
+
+(defvar emagent-acp-terminal--display-buffer-busy nil
+  "Non-nil while `emagent-acp-terminal--display-buffer' is in use.")
+
+(defun emagent-acp-terminal--display-buffer ()
+  "Return the reusable hidden display sanitization buffer."
+  (unless (buffer-live-p emagent-acp-terminal--display-buffer)
+    (setq emagent-acp-terminal--display-buffer
+          (get-buffer-create " *emagent-acp-terminal-display*"))
+    (with-current-buffer emagent-acp-terminal--display-buffer
+      (setq buffer-undo-list t)))
+  emagent-acp-terminal--display-buffer)
+
+(defun emagent-acp-terminal--sanitize-buffer (text has-esc has-cr)
+  "Insert TEXT in the current buffer, neutralize controls, and return it.
+HAS-ESC and HAS-CR indicate whether escape or CR passes are needed."
+  (let ((inhibit-modification-hooks t))
+    (erase-buffer)
+    (insert text)
+    (when has-esc
+      (goto-char (point-min))
+      (while (re-search-forward emagent-acp-terminal--escape-sequence-regexp nil t)
+        (replace-match "" t t)))
+    (when has-cr
+      (goto-char (point-min))
+      (while (re-search-forward "\r+\n" nil t)
+        (replace-match "\n" t t)))
+    (goto-char (point-min))
+    (while (re-search-forward emagent-acp-terminal--control-char-regexp nil t)
+      (let ((ch (char-after (match-beginning 0))))
+        (delete-region (match-beginning 0) (match-end 0))
+        (insert ?^ (logxor ch 64))))
+    (prog1 (buffer-string)
+      (erase-buffer))))
+
 (defun emagent-acp-terminal-display-text (text)
   "Return TEXT with terminal control sequences neutralized for display.
 CSI and OSC sequences and other escapes are removed, carriage
 returns before a newline are dropped, and other C0 controls except
 tab and newline become visible as ^X."
-  (let ((text (replace-regexp-in-string
-               emagent-acp-terminal--escape-sequence-regexp "" text t t)))
-    (setq text (replace-regexp-in-string "\r+\n" "\n" text t t))
-    (replace-regexp-in-string
-     emagent-acp-terminal--control-char-regexp
-     (lambda (c) (format "^%c" (logxor (aref c 0) 64)))
-     text t t)))
+  (if (not (string-match-p emagent-acp-terminal--control-char-regexp text))
+      text
+    (let ((has-esc (string-search "\e" text))
+          (has-cr (string-search "\r" text)))
+      (if emagent-acp-terminal--display-buffer-busy
+          (with-temp-buffer
+            (setq buffer-undo-list t)
+            (emagent-acp-terminal--sanitize-buffer text has-esc has-cr))
+        (let ((emagent-acp-terminal--display-buffer-busy t))
+          (with-current-buffer (emagent-acp-terminal--display-buffer)
+            (unwind-protect
+                (emagent-acp-terminal--sanitize-buffer text has-esc has-cr)
+              (erase-buffer))))))))
 
 (defun emagent-acp-terminal-handlers ()
   "Return the request handlers plist for the terminal provider."

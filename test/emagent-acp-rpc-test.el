@@ -54,13 +54,28 @@
     (should (equal (emagent-acp-rpc-partial rpc) ""))))
 
 (ert-deftest emagent-acp-rpc-framing-multibyte ()
-  "Multibyte text survives (the process decodes UTF-8 before the filter)."
+  "Multibyte text and split unibyte UTF-8 both survive framing."
   (let* ((seen nil)
          (rpc (car (emagent-test-rpc
                     :notification-handler (lambda (_r _m params)
                                             (push (plist-get params :t) seen))))))
     (emagent-test-feed rpc "{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"params\":{\"t\":\"é中🙂\"}}\n")
-    (should (equal seen '("é中🙂")))))
+    ;; Also test unibyte UTF-8 from `emagent-acp-json-serialize' split mid-character.
+    (let* ((raw (concat (emagent-acp-json-serialize
+                         '(:jsonrpc "2.0" :method "m" :params (:t "é中🙂")))
+                        "\n"))
+           (cut (- (length raw) 5)))
+      (emagent-acp-rpc-receive rpc (substring raw 0 cut))
+      (emagent-acp-rpc-receive rpc (substring raw cut))
+      (emagent-acp-rpc-drain-now rpc))
+    ;; Multibyte read containing \n followed by a non-ASCII trailing partial.
+    (emagent-acp-rpc-receive
+     rpc "{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"params\":{\"t\":\"ok\"}}\n{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"params\":{\"t\":\"é")
+    (should (equal (emagent-acp-rpc-partial rpc)
+                   "{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"params\":{\"t\":\"é"))
+    (emagent-acp-rpc-receive rpc "中🙂\"}}\n")
+    (emagent-acp-rpc-drain-now rpc)
+    (should (equal (reverse seen) '("é中🙂" "é中🙂" "ok" "é中🙂")))))
 
 (ert-deftest emagent-acp-rpc-framing-large-line ()
   "A 1 MB line in 4 KB chunks parses once."
@@ -89,6 +104,59 @@
     (should (equal faults '(parse-error)))
     (should (equal seen '("ok")))
     (should (= (emagent-acp-rpc-violations rpc) 1))))
+
+(ert-deftest emagent-acp-rpc-parse-error-trailing-garbage-and-boundaries ()
+  "Trailing garbage, whitespace lines, and split JSON lines are parse errors."
+  (let* ((faults nil) (seen nil)
+         (rpc (car (emagent-test-rpc
+                    :error-handler (lambda (_r kind data) (push (cons kind data) faults))
+                    :notification-handler (lambda (_r m _p) (push m seen))))))
+    (emagent-test-feed
+     rpc
+     (concat "{\"jsonrpc\":\"2.0\",\"method\":\"a\"} extra\n"
+             "{\"jsonrpc\":\"2.0\",\"method\":\"x\"}{\"jsonrpc\":\"2.0\",\"method\":\"y\"}\n"
+             "   \n"
+             "{\"jsonrpc\":\"2.0\",\n"
+             "\"method\":\"split\"}\n"
+             "{\"jsonrpc\":\"2.0\",\"method\":\"ok\"}  \r\n"))
+    (should (equal seen '("ok")))
+    (should (equal (reverse faults)
+                   '((parse-error . "{\"jsonrpc\":\"2.0\",\"method\":\"a\"} extra")
+                     (parse-error . "{\"jsonrpc\":\"2.0\",\"method\":\"x\"}{\"jsonrpc\":\"2.0\",\"method\":\"y\"}")
+                     (parse-error . "   ")
+                     (parse-error . "{\"jsonrpc\":\"2.0\",")
+                     (parse-error . "\"method\":\"split\"}"))))
+    (should (= (emagent-acp-rpc-violations rpc) 5))))
+
+(ert-deftest emagent-acp-rpc-partial-isolation-and-reentrancy ()
+  "Interleaved partial reads stay isolated and re-entrant parsing works."
+  (let* ((seen-a nil) (seen-b nil)
+         (rpc-a (car (emagent-test-rpc
+                      :notification-handler (lambda (_r m _p) (push m seen-a)))))
+         (rpc-b (car (emagent-test-rpc
+                      :notification-handler (lambda (_r m _p) (push m seen-b))))))
+    (emagent-acp-rpc-receive rpc-a "{\"jsonrpc\":")
+    (emagent-acp-rpc-receive rpc-b "{\"jsonrpc\":")
+    (emagent-acp-rpc-receive rpc-a "\"2.0\",")
+    (emagent-acp-rpc-receive rpc-b "\"2.0\",\"method\":\"b\"}\n")
+    (should (equal (emagent-acp-rpc-partial rpc-a) "{\"jsonrpc\":\"2.0\","))
+    (should (equal (emagent-acp-rpc-partial rpc-b) ""))
+    ;; Simulate re-entrant receive while shared parse buffer is busy.
+    (let ((emagent-acp-rpc--parse-buffer-busy t))
+      (emagent-acp-rpc-receive rpc-a "\"method\":\"a\"}\n"))
+    ;; Non-local exit inside narrowed parse widens and erases the scratch buffer.
+    (cl-letf (((symbol-function 'json-parse-buffer)
+               (lambda (&rest _) (error "Simulated abort"))))
+      (should-error
+       (emagent-acp-rpc-receive rpc-a "{\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n")))
+    (with-current-buffer (emagent-acp-rpc--parse-buffer)
+      (should (= (buffer-size) 0))
+      (should-not (buffer-narrowed-p)))
+    (emagent-acp-rpc-drain-now rpc-a)
+    (emagent-acp-rpc-drain-now rpc-b)
+    (should (equal seen-a '("a")))
+    (should (equal seen-b '("b")))
+    (should (equal (emagent-acp-rpc-partial rpc-a) ""))))
 
 ;;;; Outgoing requests and responses
 
