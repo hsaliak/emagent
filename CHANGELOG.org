@@ -2,6 +2,14 @@
 
 Notable changes to ~emagent~ and ~emagent-acp~.
 
+* 2026-12-24
+
+- Wait for pending configuration changes before reconnecting for new
+  MCP credentials. Restore the active model, other options and legacy
+  mode using the settings the agent reports during resume. If a change
+  fails or the agent cannot confirm the settings, leave the prompt
+  unsent and report the problem in the chat.
+
 * 2026-12-23
 
 - Raise the pause limit of ~make bench~ to 25 ms in every benchmark.

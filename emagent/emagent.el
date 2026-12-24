@@ -2426,33 +2426,51 @@ its start callback, so its exit is cleanup rather than news."
   (format "%s%s" (or (plist-get err :message) err)
           (if (plist-get err :code) (format " (%s)" (plist-get err :code)) "")))
 
-(defun emagent--apply-config-option (view session config-id value next)
-  "Set CONFIG-ID of SESSION to VALUE, then call NEXT.
-VALUE nil means `:false' for a boolean option.  Skip options that
-the agent does not advertise, that already have VALUE, or that
-reject VALUE, noting mismatches in VIEW."
-  (let ((option (emagent-acp-session-config-option session config-id))
-        (value (if (null value) :false value)))
+(defun emagent--config-index (session)
+  "Index the current options of SESSION by id for one pass over settings."
+  (let ((index (make-hash-table :test #'equal)))
+    (seq-doseq (option (emagent-acp-session-config-options session))
+      (puthash (plist-get option :id) option index))
+    index))
+
+(defun emagent--apply-config-option (session index pair next failed)
+  "Apply PAIR to SESSION against INDEX and call NEXT after a reply.
+Return non-nil to continue immediately.  FAILED receives a note on
+rejection and returns non-nil if the option can be skipped."
+  (let* ((config-id (car pair))
+         (option (gethash config-id index))
+         (value (or (cdr pair) :false)))
     (cond
      ((not option)
-      (emagent--note view (format "Config option not advertised: %s" config-id))
-      (funcall next))
-     ((equal (plist-get option :currentValue) value)
-      (funcall next))
-     ((condition-case nil
+      (funcall failed (format "Config option not advertised: %s" config-id)))
+     ((equal (plist-get option :currentValue) value) t)
+     (t
+      (condition-case nil
           (progn
             (emagent-acp-set-config-option
              session config-id value
              :on-success (lambda (_) (funcall next))
              :on-error (lambda (err)
-                         (emagent--note view (format "Config option %s failed: %s"
-                                                     config-id (emagent--error-text err)))
-                         (funcall next)))
+                         (when (funcall failed (format "Config option %s failed: %s"
+                                                       config-id (emagent--error-text err)))
+                           (funcall next))))
             nil)
-        ((wrong-type-argument args-out-of-range emagent-acp-unsupported) t))
-      ;; `emagent-acp-set-config-option' rejected VALUE before sending.
-      (emagent--note view (format "Invalid value for %s: %S" config-id value))
-      (funcall next)))))
+        ((wrong-type-argument args-out-of-range emagent-acp-unsupported)
+         (funcall failed (format "Invalid value for %s: %S" config-id value))))))))
+
+(defun emagent--apply-config-options (session pairs active done failed)
+  "Apply PAIRS in order to SESSION while ACTIVE is non-nil when called.
+Call DONE on completion.  Pass FAILED to `emagent--apply-config-option'.
+Each reply can change the other options."
+  (cl-labels ((step ()
+                (when (funcall active)
+                  (let ((index (when pairs (emagent--config-index session)))
+                        (continue t))
+                    (while (and continue pairs)
+                      (setq continue (emagent--apply-config-option
+                                      session index (pop pairs) #'step failed)))
+                    (when continue (funcall done))))))
+    (step)))
 
 (defun emagent--setup-session (view session done &optional on-abort)
   "Attach SESSION to VIEW and apply its agent's defaults, then call DONE.
@@ -2471,22 +2489,19 @@ Call ON-ABORT instead if VIEW dies or stops showing SESSION."
                  (remove-hook 'kill-buffer-hook #'abort t)))
              (when callback (funcall callback))))
          (abort () (finish on-abort))
-         (step ()
+         (ready ()
            (when (active)
-             (cond
-              ((or (not (eq (emagent--view-session view) session))
-                   (eq (emagent-acp-session-state session) 'closed))
-               (abort))
-              ((null pairs) (finish done))
-              (t
-               (let ((pair (pop pairs)))
-                 (emagent--apply-config-option
-                  view session (car pair) (cdr pair) #'step)))))))
+             (if (or (not (eq (emagent--view-session view) session))
+                     (eq (emagent-acp-session-state session) 'closed))
+                 (progn (abort) nil)
+               t))))
       (emagent--plist-put session :emagent-configuring t)
       (with-current-buffer buffer
         (add-hook 'kill-buffer-hook #'abort nil t))
       (emagent--attach view session)
-      (step))))
+      (emagent--apply-config-options
+       session pairs #'ready (lambda () (finish done))
+       (lambda (note) (emagent--note view note) t)))))
 
 (defun emagent--new-session (view &optional authenticated)
   "Create a session for VIEW on its connection, then attach it.
@@ -2986,6 +3001,83 @@ a new chat renews them.  NO-HISTORY is as in `emagent-send-text'."
   "Return the note for a failed MCP reconnect because of REASON."
   (format "MCP reconnect failed, prompt not sent: %s" reason))
 
+(defun emagent--config-snapshot (session)
+  "Return active settings of SESSION with models before dependent options."
+  (let ((options (emagent-acp-session-config-options session)) models others)
+    (if (seq-empty-p options)
+        (list :mode (plist-get (emagent-acp-session-modes session) :currentModeId))
+      (seq-doseq (option options)
+        (when (member (plist-get option :type) '("select" "boolean"))
+          (let ((pair (cons (plist-get option :id) (plist-get option :currentValue))))
+            (if (equal (plist-get option :category) "model")
+                (push pair models)
+              (push pair others)))))
+      (list :pairs (nconc (nreverse models) (nreverse others))))))
+
+(defun emagent--restore-mode (session mode done fail)
+  "Restore legacy MODE on SESSION, then call DONE or FAIL with a note."
+  (cond
+   ((not (seq-empty-p (emagent-acp-session-config-options session)))
+    (funcall fail "Legacy mode replaced by config options"))
+   ((equal mode (plist-get (emagent-acp-session-modes session) :currentModeId))
+    (funcall done))
+   (t
+    (condition-case err
+        (emagent-acp-set-mode
+         session mode :on-success (lambda (_) (funcall done))
+         :on-error (lambda (error) (funcall fail (emagent--error-text error))))
+      (emagent-acp-unsupported (funcall fail (error-message-string err)))))))
+
+(defun emagent--restore-config (view session snapshot send fail)
+  "Restore SNAPSHOT on SESSION of VIEW before calling SEND.
+Call FAIL with a note if the resumed settings cannot be restored."
+  (let ((pairs (plist-get snapshot :pairs))
+        (mode (plist-get snapshot :mode)))
+    (cl-labels
+        ((ready ()
+           (if (and (buffer-live-p (emagent--view-buffer view))
+                    (eq (emagent--view-session view) session)
+                    (eq (emagent-acp-session-state session) 'idle))
+               t
+             (emagent--plist-put session :emagent-configuring nil)
+             nil))
+         (failed (note)
+           (funcall fail (format "Prompt not sent: could not restore settings: %s" note))
+           nil)
+         (finish ()
+           ;; A later reply may have reset an earlier option.
+           (when (ready)
+             (if-let* ((index (and pairs (emagent--config-index session)))
+                       (lost (seq-find
+                              (lambda (pair)
+                                (let ((option (gethash (car pair) index)))
+                                  (not (equal (cdr pair) (plist-get option :currentValue)))))
+                              pairs)))
+                 (failed (car lost))
+               (funcall send)))))
+      (when (ready)
+        (if mode
+            (emagent--restore-mode session mode #'finish #'failed)
+          (emagent--apply-config-options session pairs #'ready #'finish #'failed))))))
+
+(defun emagent--resolve-for-reconnect (view session continue fail)
+  "Wait for pending settings on SESSION before resolving MCP for VIEW.
+Call CONTINUE with the resolution or FAIL with a note on a rejected
+setting.  The session gate allows only one prompt to wait here."
+  (emagent--plist-put session :emagent-configuring t)
+  (cl-labels ((abort () (emagent--plist-put session :emagent-configuring nil))
+              (start (err)
+                (cond
+                 ((or (not (buffer-live-p (emagent--view-buffer view)))
+                      (not (eq (emagent--view-session view) session)))
+                  (abort))
+                 (err (funcall fail (format "Prompt not sent: configuration change failed: %s"
+                                            (emagent--error-text err))))
+                 (t (emagent--resolve-mcp view continue #'abort)))))
+    (if (emagent--plist session :emagent-config-writes)
+        (emagent--plist-put session :emagent-after-config #'start)
+      (start nil))))
+
 (defun emagent--reconnect-mcp (view session text send)
   "Reconnect SESSION of VIEW with fresh MCP servers, then call SEND.
 Block other prompts meanwhile.  When the resolution brings no new
@@ -2993,39 +3085,40 @@ token (a refresh failed), just call SEND.  When the reconnect fails,
 put TEXT, the prompt that SEND would send, back into an empty input."
   (let* ((old (emagent--plist session :emagent-mcp))
          (extra (plist-get old :extra))
+         (options (list :mcp-servers extra :system-prompt (plist-get old :system-prompt)))
          (fail (lambda (note)
                  (emagent--plist-put session :emagent-configuring nil)
                  (emagent--note view note)
                  (when (and (buffer-live-p (emagent--view-buffer view))
                             (string-empty-p (string-trim (emagent--input view))))
                    (let ((inhibit-read-only t)) (emagent--set-input view text)))))
-         (done (lambda (resolution)
+         (done (lambda ()
                  (emagent--plist-put session :emagent-configuring nil)
-                 (emagent--remember-mcp session resolution
-                                        (list :mcp-servers extra
-                                              :system-prompt (plist-get old :system-prompt)))
                  (condition-case err
                      (funcall send)
                    ;; Any error, say an attachment that became unreadable:
                    ;; the input is already cleared, so give the prompt back.
                    (error (funcall fail (format "Prompt not sent: %s"
                                                 (error-message-string err))))))))
-    (emagent--plist-put session :emagent-configuring t)
-    (emagent--resolve-mcp
-     view
+    (emagent--resolve-for-reconnect
+     view session
      (lambda (resolution)
        (if (equal (plist-get resolution :tokens) (plist-get old :tokens))
-           (funcall done resolution)
+           (progn (emagent--remember-mcp session resolution options) (funcall done))
          (emagent--note view "Reconnecting MCP servers…")
          (condition-case err
-             (emagent-acp-session-reconnect
-              session :mcp-servers (emagent--mcp-servers extra resolution)
-              :system-prompt (plist-get old :system-prompt)
-              :on-success (lambda (_) (funcall done resolution))
-              :on-error (lambda (err) (funcall fail (emagent--mcp-failure (emagent--error-text err)))))
+             (let ((snapshot (emagent--config-snapshot session))
+                   (prompt (plist-get old :system-prompt)))
+               (emagent-acp-session-reconnect
+                session :mcp-servers (emagent--mcp-servers extra resolution)
+                :system-prompt prompt
+                :on-success
+                (lambda (_)
+                  (emagent--remember-mcp session resolution options)
+                  (emagent--restore-config view session snapshot done fail))
+                :on-error (lambda (err) (funcall fail (emagent--mcp-failure (emagent--error-text err))))))
            (error (funcall fail (emagent--mcp-failure (error-message-string err)))))))
-     ;; The chat that sent the prompt is gone: let other views prompt.
-     (lambda () (emagent--plist-put session :emagent-configuring nil)))))
+     fail)))
 
 (defun emagent--send-prompt (view session text no-history)
   "Send TEXT as a prompt of SESSION in VIEW.
@@ -3438,13 +3531,35 @@ region)."
 
 ;;;; Configuration and status
 
+(defun emagent--finish-config-write (session err)
+  "Record a user setting reply for SESSION and wake a waiting reconnect.
+An error ERR aborts the waiting prompt even if other writes remain."
+  (let ((left (1- (emagent--plist session :emagent-config-writes)))
+        (waiting (emagent--plist session :emagent-after-config)))
+    (emagent--plist-put session :emagent-config-writes (and (> left 0) left))
+    (when (and waiting (or err (zerop left)))
+      (emagent--plist-put session :emagent-after-config nil)
+      (funcall waiting err))))
+
+(defun emagent--write-config (session setter &rest args)
+  "Track an interactive SETTER request with ARGS on SESSION until its reply."
+  (when (emagent--plist session :emagent-configuring)
+    (user-error "The session is configuring; try again in a moment"))
+  ;; Validation can signal synchronously.  Replies run on the drain timer.
+  (prog1 (apply setter session
+                (append args
+                        (list :on-success (lambda (_) (emagent--finish-config-write session nil))
+                              :on-error (lambda (err) (emagent--finish-config-write session err)))))
+    (emagent--plist-put session :emagent-config-writes
+                        (1+ (or (emagent--plist session :emagent-config-writes) 0)))))
+
 (defun emagent--set-option (session option)
   "Ask for a value of the config OPTION of SESSION and set it.
 A boolean option is toggled without asking."
   (pcase (plist-get option :type)
     ("boolean"
-     (emagent-acp-set-config-option
-      session (plist-get option :id)
+     (emagent--write-config
+      session #'emagent-acp-set-config-option (plist-get option :id)
       (if (eq (plist-get option :currentValue) t) :false t)))
     (_
      (let* ((values (mapcar (lambda (v) (cons (plist-get v :name) (plist-get v :value)))
@@ -3461,8 +3576,8 @@ A boolean option is toggled without asking."
                                        (concat "  " (emagent--one-line d))
                                      ""))))
                     nil t)))
-       (emagent-acp-set-config-option session (plist-get option :id)
-                                      (cdr (assoc value values)))))))
+       (emagent--write-config session #'emagent-acp-set-config-option
+                              (plist-get option :id) (cdr (assoc value values)))))))
 
 (defun emagent--set-mode (session)
   "Ask for one of the legacy modes of SESSION and set it."
@@ -3473,7 +3588,7 @@ A boolean option is toggled without asking."
                                 (emagent--completion-table (mapcar #'car choices)
                                                            :category 'emagent-value)
                                 nil t)))
-    (emagent-acp-set-mode session (cdr (assoc mode choices)))))
+    (emagent--write-config session #'emagent-acp-set-mode (cdr (assoc mode choices)))))
 
 (defun emagent-config ()
   "Change a config option or the mode of this session.

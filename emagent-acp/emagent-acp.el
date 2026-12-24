@@ -4,6 +4,7 @@
 ;; Assisted-by: Claude:claude-opus-5-5
 ;; Assisted-by: Claude:claude-sonnet-5-5
 ;; Assisted-by: Emagent/Codex:gpt-6
+;; Assisted-by: Codex:gpt-6
 ;; Maintainer: hsaliak <https://github.com/hsaliak>
 ;; Version: 0.1.0
 ;; URL: https://github.com/hsaliak/emagent
@@ -484,7 +485,11 @@ called."
                                                       mcp-servers system-prompt)))
          (session (emagent-acp--register-session connection session-id cwd
                                                  additional nil)))
-    (setf (emagent-acp-session-state session) 'loading)
+    ;; A reused session must get fresh settings.  Clear them before
+    ;; sending so updates during load or resume survive an empty reply.
+    (setf (emagent-acp-session-config-options session) nil
+          (emagent-acp-session-modes session) nil
+          (emagent-acp-session-state session) 'loading)
     (when on-subscribe (funcall on-subscribe session))
     (emagent-acp-rpc-request
      (emagent-acp-connection-rpc connection) method params
@@ -613,6 +618,7 @@ See `emagent-acp-session-reconnect'."
   "Close the idle SESSION on its agent and resume it at once.
 The session object, its transcript and its subscribers stay, and
 the agent reconnects to MCP-SERVERS, a vector of McpServer plists.
+Only settings advertised during the resume remain available.
 The resume sends MCP-SERVERS and SYSTEM-PROMPT as given, so pass
 the ones that SESSION was opened with to keep them.
 Requires `sessionCapabilities.close' and `sessionCapabilities.resume'.
