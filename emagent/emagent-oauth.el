@@ -24,6 +24,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'button)
 (require 'subr-x)
 (require 'seq)
 (require 'url)
@@ -487,14 +488,15 @@ logout of RESOURCE that came later is dropped: the status is then
                                     (:copier nil))
   "One browser login in progress."
   resource metadata client port scopes listener redirect-uri
-  verifier state timer on-success on-error done)
+  verifier state timer frame buffer on-success on-error done)
 
 (cl-defun emagent-oauth-login (resource &key client-id callback-port scopes
                                         (on-success #'ignore)
                                         (on-error (lambda (message) (message "%s" message))))
   "Log in to the MCP server RESOURCE in the browser and store its tokens.
 Discover its authorization server, register a client unless CLIENT-ID
-is given, ask before opening the browser, and wait on 127.0.0.1 for
+is given, show a copyable URL in a terminal or ask before opening
+the browser in a graphical frame, and wait on 127.0.0.1 for
 the redirect, on CALLBACK-PORT if given.  SCOPES is a list of scope
 strings; the default is the scopes that the server advertises.  Call
 ON-SUCCESS with the token plist, or ON-ERROR with a message; the
@@ -505,16 +507,17 @@ default ON-ERROR shows the message."
   (when emagent-oauth--unreadable
     (setq emagent-oauth--unreadable nil
           emagent-oauth--entries nil))
-  (emagent-oauth--discover
-   resource
-   (lambda (metadata)
-     (emagent-oauth--begin
-      (emagent-oauth--login-make
-       :resource resource :metadata metadata
-       :client (and client-id (list :client-id client-id)) :port callback-port
-       :scopes (if scopes (string-join scopes " ") (plist-get metadata :scopes))
-       :on-success on-success :on-error on-error)))
-   on-error))
+  (let ((frame (selected-frame)))
+    (emagent-oauth--discover
+     resource
+     (lambda (metadata)
+       (emagent-oauth--begin
+        (emagent-oauth--login-make
+         :resource resource :metadata metadata :frame frame
+         :client (and client-id (list :client-id client-id)) :port callback-port
+         :scopes (if scopes (string-join scopes " ") (plist-get metadata :scopes))
+         :on-success on-success :on-error on-error)))
+     on-error)))
 
 (defun emagent-oauth--fail (login message)
   "End LOGIN with the error MESSAGE."
@@ -528,7 +531,10 @@ default ON-ERROR shows the message."
   (when (emagent-oauth--login-timer login)
     (cancel-timer (emagent-oauth--login-timer login)))
   (when (process-live-p (emagent-oauth--login-listener login))
-    (delete-process (emagent-oauth--login-listener login))))
+    (delete-process (emagent-oauth--login-listener login)))
+  (when-let* ((buffer (emagent-oauth--login-buffer login))
+              ((buffer-live-p buffer)))
+    (kill-buffer buffer)))
 
 (defun emagent-oauth--begin (login)
   "Choose the client of LOGIN, start its listener and authorize.
@@ -609,19 +615,58 @@ that LOGIN asks for, if any."
     (setf (emagent-oauth--login-timer login)
           (run-at-time emagent-oauth-login-timeout nil
                        #'emagent-oauth--fail login "The login timed out"))
-    (message "Login URL: %s" url)
     ;; Ask outside the callback of the request, where C-g works.
     (run-at-time 0 nil #'emagent-oauth--ask login url host)))
 
+(defun emagent-oauth--show-url (login url host)
+  "Display the full URL for LOGIN at HOST until the redirect or timeout."
+  (let ((buffer (generate-new-buffer "*emagent MCP login*"))
+        (port (url-port (url-generic-parse-url (emagent-oauth--login-redirect-uri login)))))
+    (setf (emagent-oauth--login-buffer login) buffer)
+    (with-current-buffer buffer
+      (special-mode)
+      (setq-local truncate-lines nil)
+      (let ((inhibit-read-only t))
+        (insert (format "MCP login at %s\n\n" host))
+        (insert "Open this URL in your browser. Press RET to copy it to the kill ring.\n"
+                "Over SSH, you can also select the URL with your terminal.\n\n")
+        (insert-text-button "Copy URL" 'follow-link t
+                            'action (lambda (_)
+                                      (kill-new url)
+                                      (message "Login URL copied to the Emacs kill ring")))
+        (insert "    ")
+        (insert-text-button "Cancel login" 'follow-link t
+                            'action (lambda (_) (emagent-oauth--fail login "Login cancelled")))
+        (insert "\n\n" url "\n\n")
+        (insert "If Emacs is remote, forward the callback port from your browser machine\n"
+                "before opening the URL. Replace HOST with your SSH destination.\n\n"
+                (format "ssh -N -L 127.0.0.1:%d:127.0.0.1:%d HOST\n" port port))
+        (goto-char (point-min))
+        (forward-button 1)))
+    (pop-to-buffer-same-window buffer)))
+
 (defun emagent-oauth--ask (login url host)
-  "Ask before opening URL of LOGIN at HOST in the browser."
+  "Show URL of LOGIN at HOST in a terminal, or ask to open the browser."
   (unless (emagent-oauth--login-done login)
-    (if (y-or-n-p (format "Log in at %s%s in your browser? " host
-                          (if (string-match-p "xn--\\|[^[:ascii:]]" host)
-                              " (an internationalized host name; check it)"
-                            "")))
-        (browse-url url)
-      (emagent-oauth--fail login "Login cancelled"))))
+    (let ((frame (emagent-oauth--login-frame login)))
+      (if (not (frame-live-p frame))
+          (emagent-oauth--fail login "Login frame closed")
+        (with-selected-frame frame
+          (if (display-graphic-p frame)
+              (emagent-oauth--ask-browser login url host)
+            (emagent-oauth--show-url login url host)))))))
+
+(defun emagent-oauth--ask-browser (login url host)
+  "Ask before opening URL of LOGIN at HOST in the browser."
+  (message "Login URL: %s" url)
+  (if (y-or-n-p (format "Log in at %s%s in your browser? " host
+                        (if (string-match-p "xn--\\|[^[:ascii:]]" host)
+                            " (an internationalized host name; check it)"
+                          "")))
+      (condition-case nil
+          (browse-url url)
+        (error (emagent-oauth--show-url login url host)))
+    (emagent-oauth--fail login "Login cancelled")))
 
 ;;;; Loopback redirect
 

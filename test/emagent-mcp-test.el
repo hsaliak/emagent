@@ -635,7 +635,8 @@ A function gets the form or JSON body and returns (STATUS JSON).")
   "Start a login with KEYS; return a plist of the browser URL and the outcome.
 The outcome lands in `:result', updated in place."
   (let ((state (list :url nil :result nil)))
-    (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) t))
+              ((symbol-function 'y-or-n-p) (lambda (&rest _) t))
               ((symbol-function 'browse-url) (lambda (url &rest _) (plist-put state :url url))))
       (apply #'emagent-oauth-login emagent-mcp-test--url
              :on-success (lambda (token) (plist-put state :result (list 'ok token)))
@@ -697,6 +698,57 @@ The outcome lands in `:result', updated in place."
                          :port))
       ;; The listener is gone.
       (should-not (emagent-mcp-test--listeners)))))
+
+(ert-deftest emagent-oauth-login-terminal-url ()
+  "Copy the exact URL without a browser and complete a loopback login."
+  (skip-unless (emagent-mcp-test--can-listen-p))
+  (emagent-mcp-test-with nil
+    (setq emagent-mcp-test--routes
+          (cons '(("POST" . "https://auth.example.com/token")
+                  200 (:access_token "AT" :token_type "Bearer"))
+                (emagent-mcp-test--discovery)))
+    (let (result shown browser-called
+          (kill-ring nil) (interprogram-cut-function nil))
+      (save-window-excursion
+        (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) nil))
+                  ((symbol-function 'browse-url) (lambda (&rest _) (setq browser-called t)))
+                  ((symbol-function 'y-or-n-p) (lambda (&rest _) (setq browser-called t))))
+          (emagent-oauth-login emagent-mcp-test--url :client-id "mine"
+                               :on-success (lambda (_) (setq result 'ok)))
+          (should (emagent-test-wait
+                   (lambda () (setq shown (get-buffer "*emagent MCP login*"))) 2))
+          (should-not browser-called)
+          (with-current-buffer shown
+            (push-button)
+            (let* ((url (car kill-ring))
+                   (redirect (emagent-mcp-test--param url "redirect_uri"))
+                   (port (url-port (url-generic-parse-url redirect))))
+              (should (string-prefix-p "https://auth.example.com/authorize?" url))
+              (should (search-forward url nil t))
+              (should (search-forward (format "127.0.0.1:%d:127.0.0.1:%d" port port) nil t))
+              (emagent-mcp-test--redirect
+               redirect (concat "code=C1&state=" (emagent-mcp-test--param url "state")))))
+          (should (eq result 'ok))
+          (should-not (buffer-live-p shown))
+          (should-not (emagent-mcp-test--listeners)))))))
+
+(ert-deftest emagent-oauth-login-browser-error-offers-copy-and-cancel ()
+  "A browser launch error leaves the login available for manual completion."
+  (let* (result
+         (login (emagent-oauth--login-make
+                 :redirect-uri "http://127.0.0.1:8765/callback"
+                 :on-error (lambda (reason) (setq result reason)))))
+    (save-window-excursion
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t))
+                ((symbol-function 'browse-url) (lambda (&rest _) (error "No browser"))))
+        (emagent-oauth--ask-browser login "https://auth.example.com" "auth.example.com"))
+      (let ((buffer (emagent-oauth--login-buffer login)))
+        (should (buffer-live-p buffer))
+        (with-current-buffer buffer
+          (forward-button 1)
+          (push-button))
+        (should (equal result "Login cancelled"))
+        (should-not (buffer-live-p buffer))))))
 
 (ert-deftest emagent-oauth-login-reuses-the-registered-client ()
   "A second login uses the cached client and its port, without registering."
@@ -774,7 +826,8 @@ The outcome lands in `:result', updated in place."
     (puthash (concat "client " emagent-mcp-test--issuer) '(:client-id "c")
              emagent-oauth--entries)
     (let (result)
-      (cl-letf (((symbol-function 'y-or-n-p) #'ignore))
+      (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) t))
+                ((symbol-function 'y-or-n-p) #'ignore))
         (emagent-oauth-login emagent-mcp-test--url :on-error (lambda (m) (setq result m)))
         (emagent-test-wait (lambda () result) 3))
       (should (equal result "Login cancelled")))
