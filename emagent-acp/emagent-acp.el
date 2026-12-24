@@ -617,7 +617,9 @@ The resume sends MCP-SERVERS and SYSTEM-PROMPT as given, so pass
 the ones that SESSION was opened with to keep them.
 Requires `sessionCapabilities.close' and `sessionCapabilities.resume'.
 Call ON-SUCCESS with SESSION, or ON-ERROR with the error plist.  A
-failed close leaves SESSION open; a failed resume closes it.  When
+failed close leaves SESSION open; a failed resume closes it.  A
+close answered with -32002 (the session was not active) counts as
+done, as the spec says, and the resume goes ahead.  When
 SESSION is closed before the agent answers, it stays closed and
 ON-ERROR is called."
   (let ((connection (emagent-acp-session-connection session))
@@ -627,21 +629,26 @@ ON-ERROR is called."
     (unless (eq (emagent-acp-session-state session) 'idle)
       (error "Session %s is not idle" id))
     (emagent-acp--set-state session 'loading)
-    (emagent-acp-rpc-request
-     (emagent-acp-connection-rpc connection) "session/close" (list :sessionId id)
-     ;; SESSION is still registered, so the resume reuses the object.
-     :on-success (lambda (_)
-                   (cond
-                    ((emagent-acp--loading-p session)
-                     (emagent-acp--resume-or-load
-                      connection "session/resume" id (emagent-acp-session-cwd session)
-                      (cdr (emagent-acp-session-roots session)) mcp-servers
-                      system-prompt nil on-success on-error))
-                    (on-error (funcall on-error (emagent-acp--closed-meanwhile)))))
-     :on-error (lambda (err)
-                 (when (emagent-acp--loading-p session)
-                   (emagent-acp--set-state session 'idle))
-                 (when on-error (funcall on-error err))))))
+    (let ((resume
+           ;; SESSION is still registered, so the resume reuses the object.
+           (lambda (&rest _)
+             (cond
+              ((emagent-acp--loading-p session)
+               (emagent-acp--resume-or-load
+                connection "session/resume" id (emagent-acp-session-cwd session)
+                (cdr (emagent-acp-session-roots session)) mcp-servers
+                system-prompt nil on-success on-error))
+              (on-error (funcall on-error (emagent-acp--closed-meanwhile)))))))
+      (emagent-acp-rpc-request
+       (emagent-acp-connection-rpc connection) "session/close" (list :sessionId id)
+       :on-success resume
+       :on-error (lambda (err)
+                   ;; The spec: -32002 (not active) counts as a successful close.
+                   (if (eql (plist-get err :code) emagent-acp-rpc-error-not-found)
+                       (funcall resume)
+                     (when (emagent-acp--loading-p session)
+                       (emagent-acp--set-state session 'idle))
+                     (when on-error (funcall on-error err))))))))
 
 (cl-defun emagent-acp-session-delete (connection session-id &key on-success on-error)
   "Delete SESSION-ID on CONNECTION.  Requires `sessionCapabilities.delete'.

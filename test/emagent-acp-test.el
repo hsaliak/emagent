@@ -669,6 +669,21 @@ stay; new configOptions are absorbed."
       (should-not (emagent-acp-connection-session-list connection))
       (should (= (length errors) 1)))))
 
+(ert-deftest emagent-acp-client-reconnect-close-not-found-resumes ()
+  "A close answered with -32002 counts as closed: the reconnect resumes."
+  (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))
+         (session (emagent-client-test-session connection wire))
+         (results nil))
+    (emagent-acp-session-reconnect session
+                                   :on-success (lambda (_) (push 'ok results))
+                                   :on-error (lambda (_) (push 'error results)))
+    (emagent-client-test--answer connection wire nil '(:code -32002 :message "not active"))
+    (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/resume"))
+    (should-not results)
+    (emagent-client-test--answer connection wire)
+    (should (equal results '(ok)))
+    (should (eq (emagent-acp-session-state session) 'idle))))
+
 (ert-deftest emagent-acp-client-reconnect-closed-during-resume ()
   "A session closed while the resume of its reconnect waits stays closed."
   (let* ((pair (emagent-client-test-connect)) (connection (car pair)) (wire (cdr pair))

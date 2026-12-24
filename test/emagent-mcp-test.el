@@ -488,6 +488,26 @@ A function gets the form or JSON body and returns (STATUS JSON).")
         ;; The new login is not held back by the dropped refresh.
         (should (= (hash-table-count emagent-oauth--failed) 0))))))
 
+(ert-deftest emagent-mcp-resolve-uses-a-login-that-replaced-the-refresh ()
+  "A refresh dropped for a newer login resolves with the login's token."
+  (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2))
+    (emagent-mcp-test--store-token :access-token "old" :refresh-token "R1"
+                                   :expires-at (- (float-time) 10))
+    (let (pending resolution)
+      (setq emagent-oauth--request-function
+            (lambda (_m _u _h _b callback) (push callback pending)))
+      (emagent-mcp-resolve (emagent-mcp-test--connection (quote (:mcpCapabilities (:http t))))
+                           (lambda (r) (setq resolution r)))
+      (emagent-oauth--request-token
+       emagent-mcp-test--url (emagent-oauth-token emagent-mcp-test--url)
+       '(("grant_type" "authorization_code") ("code" "C1")) #'ignore t)
+      (funcall (pop pending) 200 '(:access_token "login" :token_type "Bearer") nil)
+      (funcall (pop pending) 400 '(:error "invalid_grant") nil)
+      (should (equal (emagent-mcp-test--header (plist-get resolution :servers) "Authorization")
+                     "Bearer login"))
+      (should-not (plist-get resolution :notes))
+      (should-not (emagent-mcp-stale-p resolution)))))
+
 (ert-deftest emagent-oauth-login-without-callbacks ()
   "A login without callbacks reports a failure instead of signalling."
   (emagent-mcp-test-with nil

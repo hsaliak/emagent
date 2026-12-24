@@ -213,9 +213,12 @@ HEADERS are its static headers.  Refresh an expiring token first."
      ((emagent-oauth-refreshable-p url token)
       (emagent-oauth-refresh
        url (lambda (new message)
-             (funcall done new (and (not new)
-                                    (format "%s left out: %s; M-x emagent-mcp-login"
-                                            wire message))))))
+             ;; A login that finished meanwhile replaces a dropped refresh.
+             (let ((new (or new (let ((current (emagent-oauth-token url)))
+                                  (and (emagent-oauth-token-valid-p current) current)))))
+               (funcall done new (and (not new)
+                                      (format "%s left out: %s; M-x emagent-mcp-login"
+                                              wire message)))))))
      (t (funcall done nil (format "%s left out: not logged in; M-x emagent-mcp-login" wire))))))
 
 (defun emagent-mcp--authorize (headers token)
