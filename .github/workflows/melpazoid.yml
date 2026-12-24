@@ -14,7 +14,8 @@ jobs:
   review:
     name: Review ${{ matrix.package }} recipe
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A review takes about two minutes; a stall should fail fast.
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -39,8 +40,8 @@ jobs:
           sed -i '/^ENV EMACS_VERSION=/,/^    && rm -rf /c\RUN apt-get update \&\& apt-get install -y --no-install-recommends ca-certificates emacs-nox git' docker/Dockerfile
           grep -q 'emacs-nox' docker/Dockerfile
           sed -i 's/--quiet/--progress=plain/' melpazoid/melpazoid.py
+      # melpazoid reads package-build from this pinned checkout, not the network.
       - name: Check out MELPA package-build
-        if: matrix.package == 'emagent'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: melpa/package-build
@@ -62,13 +63,18 @@ jobs:
           PACKAGE: ${{ matrix.package }}
           EXIST_OK: 'false'
           WARN_IS_ERROR: 'false'
+          # Show a stall's last output instead of losing it in a buffer.
+          PYTHONUNBUFFERED: '1'
         run: |
           export RECIPE="$(cat "test/recipes/$PACKAGE")"
           # Keep the melpazoid checkout and temporary archives out of the source copy.
           export LOCAL_REPO="$RUNNER_TEMP/emagent-source"
           mkdir "$LOCAL_REPO"
           git archive HEAD | tar -x -C "$LOCAL_REPO"
-          # The pinned runner reports diagnostics but drops the container test status.
+          export PACKAGE_BUILD_DIR="$GITHUB_WORKSPACE/.lint/package-build"
+          # The pinned runner reports diagnostics but drops the container test
+          # status, and downloads package-build from MELPA's main branch with no
+          # bound on the wait.  Fail on the status, and read the pinned checkout.
           git -C .lint/melpazoid apply <<'PATCH'
           diff --git a/melpazoid/melpazoid.py b/melpazoid/melpazoid.py
           --- a/melpazoid/melpazoid.py
@@ -82,5 +88,21 @@ jobs:
                for line in lines:
                    if re.match(r'^[a-f0-9]{64}$', line):  # sha264 image id
                        continue
+          @@ -1320,12 +1322,10 @@
+
+           @functools.lru_cache
+           def _package_build_files() -> dict[str, str]:
+          -    """Grab the required package-build files from the MELPA repo."""
+          +    """Read the required package-build files from a local checkout."""
+          +    directory = Path(os.environ['PACKAGE_BUILD_DIR'])
+               return {
+          -        filename: _url_get(
+          -            'https://raw.githubusercontent.com/melpa/melpa/main/'
+          -            f"package-build/{filename}"
+          -        )
+          +        filename: (directory / filename).read_text('utf-8')
+                   for filename in [
+                       'package-build-badges.el',
+                       'package-build.el',
           PATCH
           make -C .lint/melpazoid
