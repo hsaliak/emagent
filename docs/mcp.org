@@ -31,7 +31,7 @@ emagent has no stdio or SSE servers.
 
 | Agent  | HTTP MCP servers | Notes                                            |
 |--------+------------------+--------------------------------------------------|
-| Claude | yes              | Organization policy can block servers; see [[*Troubleshooting][Troubleshooting]]. |
+| Claude | yes              |                                                  |
 | Codex  | yes              |                                                  |
 | agy    | no               | It takes only stdio servers.  The chat says so.  |
 
@@ -249,12 +249,6 @@ tokens when you are done.
   authorization server has no client registration.  Register a client
   with the service and set ~:client-id~, and ~:callback-port~ if its
   redirect URI has a fixed port.
-- *The agent says it has no tools from the server* :: The agent did
-  not connect to it.  Claude ignores servers that its organization's
-  managed settings do not allow (=claude -p --debug= prints
-  ~MCP server blocked by enterprise policy~).  Try the server with the
-  agent's own configuration to tell an agent problem from an emagent
-  one.
 - *Cannot read …emagent-oauth.plist* :: The store could not be
   decrypted, for example because the passphrase prompt was cancelled.
   The next =M-x emagent-mcp-login= reads it again.
