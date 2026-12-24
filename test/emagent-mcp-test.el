@@ -80,7 +80,7 @@ A function gets the form or JSON body and returns (STATUS JSON).")
          (emagent-oauth--unreadable nil)
          (emagent-oauth--refreshing (make-hash-table :test #'equal))
          (emagent-oauth--failed (make-hash-table :test #'equal))
-         (emagent-oauth--logouts (make-hash-table :test #'equal))
+         (emagent-oauth--generations (make-hash-table :test #'equal))
          (emagent-mcp-test--requests nil)
          (emagent-mcp-test--routes nil)
          (writes nil))
@@ -463,8 +463,30 @@ A function gets the form or JSON body and returns (STATUS JSON).")
                              (lambda (token message) (setq result (list token message))))
       (emagent-oauth-logout emagent-mcp-test--url)
       (funcall pending 200 '(:access_token "new" :token_type "Bearer") nil)
-      (should (equal result '(nil "Logged out meanwhile")))
+      (should (equal result '(nil "The login changed meanwhile")))
       (should-not (emagent-oauth-token emagent-mcp-test--url)))))
+
+(ert-deftest emagent-oauth-refresh-after-a-new-login-is-dropped ()
+  "A refresh answered after a newer login neither logs out nor overwrites it."
+  (dolist (reply '((400 (:error "invalid_grant")) (200 (:access_token "late" :token_type "Bearer"))))
+    (emagent-mcp-test-with nil
+      (emagent-mcp-test--store-token :access-token "old" :refresh-token "R1")
+      (let (pending result)
+        (setq emagent-oauth--request-function
+              (lambda (_m _u _h _b callback) (push callback pending)))
+        (emagent-oauth-refresh emagent-mcp-test--url
+                               (lambda (token message) (setq result (list token message))))
+        ;; A login finishes while the refresh waits.
+        (emagent-oauth--request-token
+         emagent-mcp-test--url (emagent-oauth-token emagent-mcp-test--url)
+         '(("grant_type" "authorization_code") ("code" "C1")) #'ignore t)
+        (funcall (pop pending) 200 '(:access_token "login" :token_type "Bearer") nil)
+        (apply (pop pending) (append reply '(nil)))
+        (should (equal result '(nil "The login changed meanwhile")))
+        (should (equal (plist-get (emagent-oauth-token emagent-mcp-test--url) :access-token)
+                       "login"))
+        ;; The new login is not held back by the dropped refresh.
+        (should (= (hash-table-count emagent-oauth--failed) 0))))))
 
 (ert-deftest emagent-oauth-login-without-callbacks ()
   "A login without callbacks reports a failure instead of signalling."
@@ -867,6 +889,21 @@ The outcome lands in `:result', updated in place."
     (should (equal (emagent--input (emagent-test-chat-view chat)) "hello"))
     (should-not (seq-find (lambda (m) (equal (plist-get m :method) "session/prompt"))
                           (emagent-test-wire-messages (emagent-test-chat-wire chat))))))
+
+(ert-deftest emagent-mcp-chat-delayed-send-error-restores-the-prompt ()
+  "An error in the send after a reconnect gives the prompt back with a note."
+  (emagent-mcp-test-with-chat chat `((docs :url ,emagent-mcp-test--url :auth oauth2))
+    emagent-mcp-test--caps
+    (emagent-mcp-test--store-token :access-token "AT2")
+    (emagent-test--prompt chat "hello")
+    (emagent-test--reply chat nil)
+    (cl-letf (((symbol-function 'emagent--send-prompt)
+               (lambda (&rest _) (signal 'file-error '("Opening input file" "gone")))))
+      (emagent-test--reply chat nil))
+    (emagent-test--render chat)
+    (should (string-search "Prompt not sent: Opening input file" (emagent-test--body chat)))
+    (should (equal (emagent--input (emagent-test-chat-view chat)) "hello"))
+    (should-not (emagent--plist (emagent-test-chat-session chat) :emagent-configuring))))
 
 (ert-deftest emagent-mcp-chat-without-resume-notes-once ()
   "An agent that cannot close and resume gets the prompt and one note."

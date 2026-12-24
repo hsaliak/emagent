@@ -2982,6 +2982,10 @@ a new chat renews them.  NO-HISTORY is as in `emagent-send-text'."
         (emagent--note view "MCP credentials changed or expired; a new chat or agent renews them"))
       (emagent--send-prompt view session text no-history)))))
 
+(defun emagent--mcp-failure (reason)
+  "Return the note for a failed MCP reconnect because of REASON."
+  (format "MCP reconnect failed, prompt not sent: %s" reason))
+
 (defun emagent--reconnect-mcp (view session text send)
   "Reconnect SESSION of VIEW with fresh MCP servers, then call SEND.
 Block other prompts meanwhile.  When the resolution brings no new
@@ -2989,9 +2993,9 @@ token (a refresh failed), just call SEND.  When the reconnect fails,
 put TEXT, the prompt that SEND would send, back into an empty input."
   (let* ((old (emagent--plist session :emagent-mcp))
          (extra (plist-get old :extra))
-         (fail (lambda (message)
+         (fail (lambda (note)
                  (emagent--plist-put session :emagent-configuring nil)
-                 (emagent--note view (format "MCP reconnect failed, prompt not sent: %s" message))
+                 (emagent--note view note)
                  (when (and (buffer-live-p (emagent--view-buffer view))
                             (string-empty-p (string-trim (emagent--input view))))
                    (let ((inhibit-read-only t)) (emagent--set-input view text)))))
@@ -3002,7 +3006,10 @@ put TEXT, the prompt that SEND would send, back into an empty input."
                                               :system-prompt (plist-get old :system-prompt)))
                  (condition-case err
                      (funcall send)
-                   (user-error (funcall fail (error-message-string err)))))))
+                   ;; Any error, say an attachment that became unreadable:
+                   ;; the input is already cleared, so give the prompt back.
+                   (error (funcall fail (format "Prompt not sent: %s"
+                                                (error-message-string err))))))))
     (emagent--plist-put session :emagent-configuring t)
     (emagent--resolve-mcp
      view
@@ -3015,8 +3022,8 @@ put TEXT, the prompt that SEND would send, back into an empty input."
               session :mcp-servers (emagent--mcp-servers extra resolution)
               :system-prompt (plist-get old :system-prompt)
               :on-success (lambda (_) (funcall done resolution))
-              :on-error (lambda (err) (funcall fail (emagent--error-text err))))
-           (error (funcall fail (error-message-string err))))))
+              :on-error (lambda (err) (funcall fail (emagent--mcp-failure (emagent--error-text err)))))
+           (error (funcall fail (emagent--mcp-failure (error-message-string err)))))))
      ;; The chat that sent the prompt is gone: let other views prompt.
      (lambda () (emagent--plist-put session :emagent-configuring nil)))))
 

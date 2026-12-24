@@ -353,8 +353,10 @@ lasts until Emacs exits."
 (defvar emagent-oauth--failed (make-hash-table :test #'equal)
   "Resource -> `float-time' of its last failed refresh.")
 
-(defvar emagent-oauth--logouts (make-hash-table :test #'equal)
-  "Resource -> number of logouts, so a reply after a logout is dropped.")
+(defvar emagent-oauth--generations (make-hash-table :test #'equal)
+  "Resource -> number of logins and logouts.
+A token reply that started in an older generation is dropped, so it
+cannot undo a newer login or logout.")
 
 (defun emagent-oauth--token-key (resource)
   "Return the store key of the tokens of the MCP server RESOURCE."
@@ -380,7 +382,7 @@ It has `:access-token', and may have `:refresh-token' and
 (defun emagent-oauth-logout (resource)
   "Forget the tokens of the MCP server RESOURCE.
 A token request in flight for RESOURCE stores nothing."
-  (cl-incf (gethash resource emagent-oauth--logouts 0))
+  (cl-incf (gethash resource emagent-oauth--generations 0))
   (remhash resource emagent-oauth--failed)
   (emagent-oauth--save (emagent-oauth--token-key resource) nil))
 
@@ -426,12 +428,11 @@ refresh token is used only once."
             (finish (lambda (result message)
                       (let ((callbacks (gethash resource emagent-oauth--refreshing)))
                         (remhash resource emagent-oauth--refreshing)
-                        (unless result
-                          (puthash resource (float-time) emagent-oauth--failed))
                         (dolist (function (reverse callbacks))
                           (funcall function result message))))))
         (if (not (plist-get token :refresh-token))
-            (funcall finish nil "No refresh token")
+            (progn (puthash resource (float-time) emagent-oauth--failed)
+                   (funcall finish nil "No refresh token"))
           (emagent-oauth--request-token
            resource token
            `(("grant_type" "refresh_token")
@@ -442,37 +443,43 @@ refresh token is used only once."
 (defun emagent-oauth--refreshed (resource new status json error finish)
   "Call FINISH with the result of the refresh for RESOURCE.
 NEW is the stored new token plist, or nil; STATUS, JSON and ERROR
-are the response."
+are the response.  A failure delays the next refresh, unless a
+newer login or logout replaced the token meanwhile."
   (cond
    (new (funcall finish new nil))
-   ((and status (member (plist-get json :error) '("invalid_grant" "invalid_client")))
-    (emagent-oauth-logout resource)
-    (funcall finish nil (format "The login expired (%s)"
-                                (emagent-oauth--error-text status json error))))
-   (t (funcall finish nil (emagent-oauth--error-text status json error)))))
+   ((eq status :superseded) (funcall finish nil error))
+   (t
+    (puthash resource (float-time) emagent-oauth--failed)
+    (if (and status (member (plist-get json :error) '("invalid_grant" "invalid_client")))
+        (progn (emagent-oauth-logout resource)
+               (funcall finish nil (format "The login expired (%s)"
+                                           (emagent-oauth--error-text status json error))))
+      (funcall finish nil (emagent-oauth--error-text status json error))))))
 
-(defun emagent-oauth--request-token (resource base params callback)
+(defun emagent-oauth--request-token (resource base params callback &optional login)
   "Ask for a token of RESOURCE with the grant PARAMS, a list of (NAME VALUE).
 BASE is a token plist with the `:token-endpoint' and the client.
 Store the new token, BASE updated from the response, and call
 CALLBACK with it, the status, the JSON body and the error; the
-token is nil when the request failed."
+token is nil when the request failed.  A reply after a login or
+logout of RESOURCE that came later is dropped: the status is then
+`:superseded'.  With LOGIN non-nil, the new token is such a login."
   (emagent-oauth--post-form
    (plist-get base :token-endpoint)
    `(,@params
      ("client_id" ,(plist-get base :client-id))
      ("client_secret" ,(plist-get base :client-secret))
      ("resource" ,resource))
-   (let ((logouts (gethash resource emagent-oauth--logouts 0)))
+   (let ((generation (gethash resource emagent-oauth--generations 0)))
      (lambda (status json error)
-       (let ((token (and (eql status 200) (emagent-oauth--token-plist json base))))
-         (cond
-          ((not token))
-          ((/= logouts (gethash resource emagent-oauth--logouts 0))
-           (setq token nil error "Logged out meanwhile"))
-          (t (remhash resource emagent-oauth--failed)
-             (emagent-oauth--save (emagent-oauth--token-key resource) token)))
-         (funcall callback token status json error))))))
+       (if (/= generation (gethash resource emagent-oauth--generations 0))
+           (funcall callback nil :superseded nil "The login changed meanwhile")
+         (let ((token (and (eql status 200) (emagent-oauth--token-plist json base))))
+           (when token
+             (remhash resource emagent-oauth--failed)
+             (when login (cl-incf (gethash resource emagent-oauth--generations 0)))
+             (emagent-oauth--save (emagent-oauth--token-key resource) token))
+           (funcall callback token status json error)))))))
 
 ;;;; Login
 
@@ -691,7 +698,8 @@ stray or forged request cannot end the login."
            (funcall (emagent-oauth--login-on-success login) token)
          (funcall (emagent-oauth--login-on-error login)
                   (format "The token request failed: %s"
-                          (emagent-oauth--error-text status json error))))))))
+                          (emagent-oauth--error-text status json error)))))
+     t)))
 
 (provide 'emagent-oauth)
 
