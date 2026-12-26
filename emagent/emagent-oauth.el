@@ -294,7 +294,7 @@ there are no entries until the next login.  It reads the file again."
                 ((error quit)
                  (emagent-oauth--close)
                  (setq emagent-oauth--unreadable t)
-                 (message "Cannot read %s: %s; M-x emagent-mcp-login reads it again"
+                 (message "Cannot read %s: %s; retry login to read it again"
                           emagent-oauth-store-file (error-message-string err))))
               table))))
 
@@ -487,17 +487,17 @@ logout of RESOURCE that came later is dropped: the status is then
 (cl-defstruct (emagent-oauth--login (:constructor emagent-oauth--login-make)
                                     (:copier nil))
   "One browser login in progress."
-  resource metadata client port scopes listener redirect-uri
+  resource metadata client port scopes headless listener redirect-uri
   verifier state timer frame buffer on-success on-error done)
 
-(cl-defun emagent-oauth-login (resource &key client-id callback-port scopes
+(cl-defun emagent-oauth-login (resource &key client-id callback-port scopes headless
                                         (on-success #'ignore)
                                         (on-error (lambda (message) (message "%s" message))))
   "Log in to the MCP server RESOURCE in the browser and store its tokens.
 Discover its authorization server, register a client unless CLIENT-ID
-is given, show a copyable URL in a terminal or ask before opening
-the browser in a graphical frame, and wait on 127.0.0.1 for
-the redirect, on CALLBACK-PORT if given.  SCOPES is a list of scope
+is given, and use CALLBACK-PORT for the redirect if given.
+With HEADLESS, show the login URL and accept a pasted redirect.
+Otherwise open the browser and listen on 127.0.0.1.  SCOPES is a list of scope
 strings; the default is the scopes that the server advertises.  Call
 ON-SUCCESS with the token plist, or ON-ERROR with a message; the
 default ON-ERROR shows the message."
@@ -513,7 +513,7 @@ default ON-ERROR shows the message."
      (lambda (metadata)
        (emagent-oauth--begin
         (emagent-oauth--login-make
-         :resource resource :metadata metadata :frame frame
+         :resource resource :metadata metadata :frame frame :headless headless
          :client (and client-id (list :client-id client-id)) :port callback-port
          :scopes (if scopes (string-join scopes " ") (plist-get metadata :scopes))
          :on-success on-success :on-error on-error)))
@@ -530,35 +530,45 @@ default ON-ERROR shows the message."
   (setf (emagent-oauth--login-done login) t)
   (when (emagent-oauth--login-timer login)
     (cancel-timer (emagent-oauth--login-timer login)))
-  (when (process-live-p (emagent-oauth--login-listener login))
+  (when (and (emagent-oauth--login-listener login)
+             (process-live-p (emagent-oauth--login-listener login)))
     (delete-process (emagent-oauth--login-listener login)))
   (when-let* ((buffer (emagent-oauth--login-buffer login))
               ((buffer-live-p buffer)))
     (kill-buffer buffer)))
 
+(defun emagent-oauth--prepare-redirect (login)
+  "Return the callback port for LOGIN, or nil if the listener failed."
+  (let* ((fixed (emagent-oauth--login-port login))
+         (port (or fixed (plist-get (emagent-oauth--login-client login) :port))))
+    (if (emagent-oauth--login-headless login)
+        ;; The browser runs elsewhere.  Pick a dynamic port without binding it.
+        (or port (+ 49152 (random 16384)))
+      (let ((listener (emagent-oauth--listen login port)))
+        (when (and (not listener) port (not fixed))
+          ;; The cached client's port is taken: register a new client.
+          (setf (emagent-oauth--login-client login) nil)
+          (setq listener (emagent-oauth--listen login nil)))
+        (when listener
+          (setf (emagent-oauth--login-listener login) listener)
+          (process-contact listener :service))))))
+
 (defun emagent-oauth--begin (login)
-  "Choose the client of LOGIN, start its listener and authorize.
-A cached client is used only when it was registered on the port
-that LOGIN asks for, if any."
-  (let* ((metadata (emagent-oauth--login-metadata login))
-         (port (emagent-oauth--login-port login))
-         (configured (emagent-oauth--login-client login))
-         (cached (unless configured
-                   (let ((client (emagent-oauth--entry (emagent-oauth--client-key
-                                                        (plist-get metadata :issuer)))))
-                     (and (or (not port) (eql port (plist-get client :port))) client))))
-         (listener (emagent-oauth--listen login (or port (plist-get cached :port)))))
-    (when (and (not listener) cached (not port))
-      ;; The cached client's port is taken: register a new client.
-      (setq cached nil
-            listener (emagent-oauth--listen login nil)))
-    (when listener
-      (setf (emagent-oauth--login-listener login) listener
+  "Choose the client of LOGIN, prepare its redirect and authorize."
+  (let ((metadata (emagent-oauth--login-metadata login))
+        (port (emagent-oauth--login-port login)))
+    (unless (emagent-oauth--login-client login)
+      (let ((cached (emagent-oauth--entry (emagent-oauth--client-key
+                                          (plist-get metadata :issuer)))))
+        (when (or (not port) (eql port (plist-get cached :port)))
+          (setf (emagent-oauth--login-client login) cached))))
+    (setq port (emagent-oauth--prepare-redirect login))
+    (when port
+      (setf (emagent-oauth--login-port login) port
             (emagent-oauth--login-redirect-uri login)
-            (format "http://127.0.0.1:%d/callback" (process-contact listener :service))
-            (emagent-oauth--login-client login) (or configured cached)))
+            (format "http://127.0.0.1:%d/callback" port)))
     (cond
-     ((not listener)
+     ((not port)
       (emagent-oauth--fail login "Cannot listen on 127.0.0.1 for the login redirect"))
      ((emagent-oauth--login-client login) (emagent-oauth--authorize login))
      ((plist-get metadata :registration-endpoint) (emagent-oauth--register login))
@@ -584,8 +594,7 @@ that LOGIN asks for, if any."
                                                 (emagent-oauth--error-text status json error)))
            (let ((client (list :client-id id
                                :client-secret (and (stringp secret) secret)
-                               :port (process-contact (emagent-oauth--login-listener login)
-                                                      :service))))
+                               :port (emagent-oauth--login-port login))))
              (emagent-oauth--save (emagent-oauth--client-key (plist-get metadata :issuer)) client)
              (setf (emagent-oauth--login-client login) client)
              (emagent-oauth--authorize login))))))))
@@ -609,7 +618,7 @@ that LOGIN asks for, if any."
                ("resource" ,(emagent-oauth--login-resource login)))))))
 
 (defun emagent-oauth--authorize (login)
-  "Ask before opening the authorization URL of LOGIN, then wait for it."
+  "Start the selected authorization flow for LOGIN."
   (let* ((url (emagent-oauth--authorization-url login))
          (host (url-host (url-generic-parse-url url))))
     (setf (emagent-oauth--login-timer login)
@@ -620,8 +629,7 @@ that LOGIN asks for, if any."
 
 (defun emagent-oauth--show-url (login url host)
   "Display the full URL for LOGIN at HOST until the redirect or timeout."
-  (let ((buffer (generate-new-buffer "*emagent MCP login*"))
-        (port (url-port (url-generic-parse-url (emagent-oauth--login-redirect-uri login)))))
+  (let ((buffer (generate-new-buffer "*emagent MCP login*")))
     (setf (emagent-oauth--login-buffer login) buffer)
     (with-current-buffer buffer
       (special-mode)
@@ -634,38 +642,40 @@ that LOGIN asks for, if any."
                             'action (lambda (_)
                                       (kill-new url)
                                       (message "Login URL copied to the Emacs kill ring")))
+        (insert "\n\n" url "\n\n")
+        (insert "After login, the browser may show a connection error.\n"
+                "Copy the full callback URL from the address bar and paste it here.\n\n")
+        (insert-text-button "Paste callback URL" 'follow-link t
+                            'action (lambda (_)
+                                      (emagent-oauth--paste
+                                       login (read-string "Callback URL: " nil t))))
         (insert "    ")
         (insert-text-button "Cancel login" 'follow-link t
                             'action (lambda (_) (emagent-oauth--fail login "Login cancelled")))
-        (insert "\n\n" url "\n\n")
-        (insert "If Emacs is remote, forward the callback port from your browser machine\n"
-                "before opening the URL. Replace HOST with your SSH destination.\n\n"
-                (format "ssh -N -L 127.0.0.1:%d:127.0.0.1:%d HOST\n" port port))
         (goto-char (point-min))
         (forward-button 1)))
     (pop-to-buffer-same-window buffer)))
 
 (defun emagent-oauth--ask (login url host)
-  "Show URL of LOGIN at HOST in a terminal, or ask to open the browser."
+  "Present URL of LOGIN at HOST in the original frame."
   (unless (emagent-oauth--login-done login)
     (let ((frame (emagent-oauth--login-frame login)))
       (if (not (frame-live-p frame))
           (emagent-oauth--fail login "Login frame closed")
         (with-selected-frame frame
-          (if (display-graphic-p frame)
-              (emagent-oauth--ask-browser login url host)
-            (emagent-oauth--show-url login url host)))))))
+          (if (emagent-oauth--login-headless login)
+              (emagent-oauth--show-url login url host)
+            (emagent-oauth--ask-browser login url host)))))))
 
 (defun emagent-oauth--ask-browser (login url host)
   "Ask before opening URL of LOGIN at HOST in the browser."
-  (message "Login URL: %s" url)
   (if (y-or-n-p (format "Log in at %s%s in your browser? " host
                         (if (string-match-p "xn--\\|[^[:ascii:]]" host)
                             " (an internationalized host name; check it)"
                           "")))
       (condition-case nil
           (browse-url url)
-        (error (emagent-oauth--show-url login url host)))
+        (error (emagent-oauth--fail login "Cannot open browser, try M-x emagent-mcp-login-headless")))
     (emagent-oauth--fail login "Login cancelled")))
 
 ;;;; Loopback redirect
@@ -705,26 +715,35 @@ Handle the request once its first line is complete."
                        status (if (= status 200) "OK" "Error") (length body) body)))
     (delete-process process)))
 
+(defun emagent-oauth--paste (login url)
+  "Check the pasted callback URL for LOGIN without visiting it."
+  (let ((url (string-trim url))
+        (pattern (format "\\`http://\\(?:localhost\\|127\\.0\\.0\\.1\\):%d/callback\\?\\([^#[:space:]]+\\)\\'"
+                         (emagent-oauth--login-port login))))
+    (unless (string-match pattern url)
+      (user-error "Paste the full loopback URL for this login"))
+    (emagent-oauth--redirected login nil (url-parse-query-string (match-string 1 url)))))
+
 (defun emagent-oauth--redirected (login process query)
-  "Handle the redirect of LOGIN on PROCESS with the parsed QUERY.
-A redirect without the current state is answered and ignored, so a
-stray or forged request cannot end the login."
-  (let ((value (lambda (key) (cadr (assoc key query)))))
+  "Handle QUERY for LOGIN from PROCESS, or a pasted URL when nil."
+  (let ((state (cdr (assoc "state" query)))
+        (code (cdr (assoc "code" query)))
+        (denied (assoc "error" query)))
     (cond
      ((or (emagent-oauth--login-done login)
           (not (emagent-oauth--login-state login))
-          (not (equal (funcall value "state") (emagent-oauth--login-state login))))
-      (emagent-oauth--respond process 400 "This login link is not current."))
-     ((funcall value "error")
-      (emagent-oauth--respond process 200 "The login failed.  You can close this tab.")
-      (emagent-oauth--fail login (format "The login was refused: %s"
-                                         (or (funcall value "error_description")
-                                             (funcall value "error")))))
-     ((funcall value "code")
-      (emagent-oauth--respond process 200 "Logged in.  You can close this tab.")
+          (not (equal state (list (emagent-oauth--login-state login)))))
+      (if process (emagent-oauth--respond process 400 "This login link is not current.")
+        (user-error "This callback does not match the current login")))
+     (denied
+      (when process (emagent-oauth--respond process 200 "Login refused.  Close this tab."))
+      (emagent-oauth--fail login (format "The login was refused: %s" (cadr denied))))
+     ((and (stringp (car code)) (not (string-empty-p (car code))) (null (cdr code)))
+      (when process (emagent-oauth--respond process 200 "Code received.  Close this tab."))
       (emagent-oauth--end login)
-      (emagent-oauth--exchange login (funcall value "code")))
-     (t (emagent-oauth--respond process 400 "The redirect has no code.")))))
+      (emagent-oauth--exchange login (car code)))
+     (process (emagent-oauth--respond process 400 "The redirect has no valid code."))
+     (t (user-error "Expected one authorization code")))))
 
 (defun emagent-oauth--exchange (login code)
   "Exchange the authorization CODE of LOGIN for tokens and store them."

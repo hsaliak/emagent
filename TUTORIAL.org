@@ -286,8 +286,10 @@ OAuth login in your browser, so try it first:
       '((sonda :url "https://api.sondahub.com/mcp/secure" :auth oauth2)))
 #+end_src
 
-1. Run =M-x emagent-mcp-login RET sonda=. Emacs shows the login URL
-   and asks before it opens your browser. Approve the login there.
+1. Run =M-x emagent-mcp-login-browser RET sonda= and approve the
+   login in your browser. Over SSH, use =M-x emagent-mcp-login-headless=
+   instead. Open the displayed URL, then paste the full redirect URL
+   using =Paste callback URL= even if the browser cannot connect.
 2. Open a new chat. ~C-c C-i~ lists =emagent-sonda= as logged in.
 3. Send:
 

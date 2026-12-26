@@ -8,7 +8,7 @@
 ;; session gets, on every agent that advertises
 ;; `mcpCapabilities.http'.  A server may need no credentials, static
 ;; headers (literal, or from `auth-source'), or an OAuth login that
-;; emagent does itself (`emagent-mcp-login', see `emagent-oauth').
+;; emagent does itself (`emagent-mcp-login-browser' or `emagent-mcp-login-headless', see `emagent-oauth').
 ;; The agent gets the server URL and an access token in the ACP
 ;; `mcpServers' of `session/new', `session/load' and `session/resume';
 ;; emagent stays out of the MCP traffic.
@@ -46,7 +46,7 @@ it never clashes with a server in the agent's own configuration.
 PLIST has these keys:
 
   :url           The https URL of the MCP server (required).
-  :auth          `oauth2' to log in with `emagent-mcp-login'.
+  :auth          `oauth2' for browser or headless login.
   :headers       Static headers, an alist (HEADER . VALUE).  VALUE is
                  a string, or (auth-source . QUERY) where QUERY is a
                  plist for `auth-source-search' plus an optional
@@ -217,9 +217,9 @@ HEADERS are its static headers.  Refresh an expiring token first."
              (let ((new (or new (let ((current (emagent-oauth-token url)))
                                   (and (emagent-oauth-token-valid-p current) current)))))
                (funcall done new (and (not new)
-                                      (format "%s left out: %s; M-x emagent-mcp-login"
+                                      (format "%s left out: %s; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless"
                                               wire message)))))))
-     (t (funcall done nil (format "%s left out: not logged in; M-x emagent-mcp-login" wire))))))
+     (t (funcall done nil (format "%s left out: not logged in; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless" wire))))))
 
 (defun emagent-mcp--authorize (headers token)
   "Return HEADERS with the bearer authorization of the plist TOKEN."
@@ -254,16 +254,24 @@ expires soon and a refresh may still work."
       (user-error "No MCP server named %s" name)))
 
 ;;;###autoload
-(defun emagent-mcp-login (name)
-  "Log in to the MCP server NAME of `emagent-mcp-servers' in the browser.
-In a terminal, copy the URL from the MCP login buffer.
-Open chats use the new token from their next prompt."
+(defun emagent-mcp-login-browser (name)
+  "Log in to MCP server NAME using a browser and a loopback listener."
   (interactive (list (emagent-mcp--read-server "Log in to MCP server: ")))
+  (emagent-mcp--login name nil))
+
+;;;###autoload
+(defun emagent-mcp-login-headless (name)
+  "Log in to MCP server NAME by pasting the browser redirect URL."
+  (interactive (list (emagent-mcp--read-server "Log in to MCP server: ")))
+  (emagent-mcp--login name t))
+
+(defun emagent-mcp--login (name headless)
+  "Log in to NAME, requesting a pasted callback when HEADLESS."
   (let* ((plist (emagent-mcp--server name))
          (url (plist-get plist :url))
          (wire (emagent-mcp--wire-name name)))
     (emagent-oauth-login
-     url
+     url :headless headless
      :client-id (plist-get plist :client-id)
      :callback-port (plist-get plist :callback-port)
      :scopes (plist-get plist :scopes)
@@ -304,7 +312,7 @@ Open chats drop the server at their next prompt."
        ((emagent-oauth-token-valid-p token)
 	(format "OAuth: logged in, token expires %s" (format-time-string "%F %R" expires)))
        ((plist-get token :refresh-token) "OAuth: token expired, refreshes at next use")
-       (t "OAuth: token expired; M-x emagent-mcp-login")))))
+       (t "OAuth: token expired; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless")))))
 
 (provide 'emagent-mcp)
 

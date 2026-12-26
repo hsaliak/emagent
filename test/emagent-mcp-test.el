@@ -206,7 +206,7 @@ A function gets the form or JSON body and returns (STATUS JSON).")
     (let ((resolution (emagent-mcp-test--resolve)))
       (should (equal (plist-get resolution :servers) []))
       (should (equal (plist-get resolution :notes)
-                     '("emagent-docs left out: not logged in; M-x emagent-mcp-login")))
+                     '("emagent-docs left out: not logged in; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless")))
       (should (equal (plist-get resolution :tokens) `((,emagent-mcp-test--url))))
       ;; A later login makes the resolution stale.
       (should-not (emagent-mcp-stale-p resolution))
@@ -244,7 +244,7 @@ A function gets the form or JSON body and returns (STATUS JSON).")
           '((("POST" . "https://auth.example.com/token") 400 (:error "invalid_grant"))))
     (let ((resolution (emagent-mcp-test--resolve)))
       (should (equal (plist-get resolution :servers) []))
-      (should (string-match-p "left out: The login expired (invalid_grant); M-x emagent-mcp-login"
+      (should (string-match-p "left out: The login expired (invalid_grant); M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless"
                               (car (plist-get resolution :notes))))
       (should-not (emagent-oauth-token emagent-mcp-test--url))
       (should (equal (car writes) (list (concat "token " emagent-mcp-test--url)))))))
@@ -317,7 +317,7 @@ A function gets the form or JSON body and returns (STATUS JSON).")
               (should (equal (plist-get resolution :servers) []))
               (should (equal (plist-get resolution :notes)
                              '("emagent-team left out: its X header: Decryption cancelled"
-                               "emagent-docs left out: not logged in; M-x emagent-mcp-login"))))
+                               "emagent-docs left out: not logged in; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless"))))
             ;; Not read again at each use, but at the next login.
             (should emagent-oauth--unreadable))
 	(delete-file emagent-oauth-store-file)))))
@@ -699,56 +699,66 @@ The outcome lands in `:result', updated in place."
       ;; The listener is gone.
       (should-not (emagent-mcp-test--listeners)))))
 
-(ert-deftest emagent-oauth-login-terminal-url ()
-  "Copy the exact URL without a browser and complete a loopback login."
-  (skip-unless (emagent-mcp-test--can-listen-p))
+(ert-deftest emagent-oauth-login-headless ()
+  "Register and exchange a pasted callback without opening a browser or socket."
   (emagent-mcp-test-with nil
     (setq emagent-mcp-test--routes
-          (cons '(("POST" . "https://auth.example.com/token")
-                  200 (:access_token "AT" :token_type "Bearer"))
-                (emagent-mcp-test--discovery)))
-    (let (result shown browser-called
-          (kill-ring nil) (interprogram-cut-function nil))
+          (append
+           '((("POST" . "https://auth.example.com/register") 201 (:client_id "dyn"))
+             (("POST" . "https://auth.example.com/token")
+              200 (:access_token "AT" :token_type "Bearer")))
+           (emagent-mcp-test--discovery)))
+    (let (result shown (kill-ring nil) (interprogram-cut-function nil))
       (save-window-excursion
-        (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) nil))
-                  ((symbol-function 'browse-url) (lambda (&rest _) (setq browser-called t)))
-                  ((symbol-function 'y-or-n-p) (lambda (&rest _) (setq browser-called t))))
-          (emagent-oauth-login emagent-mcp-test--url :client-id "mine"
+        (cl-letf (((symbol-function 'emagent-oauth--listen) (lambda (&rest _) (ert-fail "Socket")))
+                  ((symbol-function 'browse-url) (lambda (&rest _) (ert-fail "Browser"))))
+          (emagent-oauth-login emagent-mcp-test--url :headless t :callback-port 8765
                                :on-success (lambda (_) (setq result 'ok)))
           (should (emagent-test-wait
                    (lambda () (setq shown (get-buffer "*emagent MCP login*"))) 2))
-          (should-not browser-called)
           (with-current-buffer shown
             (push-button)
             (let* ((url (car kill-ring))
                    (redirect (emagent-mcp-test--param url "redirect_uri"))
-                   (port (url-port (url-generic-parse-url redirect))))
-              (should (string-prefix-p "https://auth.example.com/authorize?" url))
-              (should (search-forward url nil t))
-              (should (search-forward (format "127.0.0.1:%d:127.0.0.1:%d" port port) nil t))
-              (emagent-mcp-test--redirect
-               redirect (concat "code=C1&state=" (emagent-mcp-test--param url "state")))))
+                   (state (emagent-mcp-test--param url "state")))
+              (should (equal redirect "http://127.0.0.1:8765/callback"))
+              (forward-button 1)
+              (cl-letf (((symbol-function 'read-string)
+                         (lambda (_prompt _initial history)
+                           (should (eq history t))
+                           (concat redirect "?code=C1&state=" state))))
+                (push-button))))
           (should (eq result 'ok))
-          (should-not (buffer-live-p shown))
-          (should-not (emagent-mcp-test--listeners)))))))
+          (should-not (buffer-live-p shown)))))))
 
-(ert-deftest emagent-oauth-login-browser-error-offers-copy-and-cancel ()
-  "A browser launch error leaves the login available for manual completion."
+(ert-deftest emagent-oauth-headless-checks-callback ()
+  "Invalid callbacks allow retry, and a good callback works only once."
+  (let ((login (emagent-oauth--login-make :port 8765 :state "s"))
+        (url "http://localhost:8765/callback?state=s&code=A%2BB")
+        codes)
+    (cl-letf (((symbol-function 'emagent-oauth--exchange)
+               (lambda (_ code) (push code codes))))
+      (dolist (bad '("http://localhost.example:8765/callback?state=s&code=A"
+                     "http://localhost:8766/callback?state=s&code=A"
+                     "http://localhost:8765/other?state=s&code=A"
+                     "http://localhost:8765/callback?state=x&code=A"
+                     "http://localhost:8765/callback?state=s&code="
+                     "http://localhost:8765/callback?state=s&code=A&code=B"
+                     "http://localhost:8765/callback?state=s&state=s&code=A"))
+        (should-error (emagent-oauth--paste login bad) :type 'user-error))
+      (emagent-oauth--paste login url)
+      (should-error (emagent-oauth--paste login url) :type 'user-error)
+      (should (equal codes '("A+B"))))))
+
+(ert-deftest emagent-oauth-login-browser-error ()
+  "A browser failure ends login and suggests the headless command."
   (let* (result
-         (login (emagent-oauth--login-make
-                 :redirect-uri "http://127.0.0.1:8765/callback"
-                 :on-error (lambda (reason) (setq result reason)))))
-    (save-window-excursion
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t))
-                ((symbol-function 'browse-url) (lambda (&rest _) (error "No browser"))))
-        (emagent-oauth--ask-browser login "https://auth.example.com" "auth.example.com"))
-      (let ((buffer (emagent-oauth--login-buffer login)))
-        (should (buffer-live-p buffer))
-        (with-current-buffer buffer
-          (forward-button 1)
-          (push-button))
-        (should (equal result "Login cancelled"))
-        (should-not (buffer-live-p buffer))))))
+         (login (emagent-oauth--login-make :on-error (lambda (reason) (setq result reason)))))
+    (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t))
+              ((symbol-function 'browse-url) (lambda (&rest _) (error "No browser"))))
+      (emagent-oauth--ask-browser login "https://auth.example.com" "auth.example.com"))
+    (should (emagent-oauth--login-done login))
+    (should (string-match-p "emagent-mcp-login-headless" result))))
 
 (ert-deftest emagent-oauth-login-reuses-the-registered-client ()
   "A second login uses the cached client and its port, without registering."

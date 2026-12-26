@@ -464,12 +464,11 @@ A server needs no credentials, or uses static headers, or uses OAuth:
 - Static headers :: ~:headers~ is an alist of header names and
   values.  A value is a string, or =(auth-source . QUERY)=, where QUERY
   is a plist for ~auth-source-search~ plus an optional ~:format~.
-- OAuth :: With =:auth oauth2=, run =M-x emagent-mcp-login= once.
-  emagent finds the server's authorization server and registers itself
-  as a client (Dynamic Client Registration).  In a terminal it shows
-  a copyable URL and SSH forwarding instructions.  In a graphical
-  frame it asks before opening the browser.  It waits for the redirect on
-  =127.0.0.1=.  A server without client registration needs
+- OAuth :: With =:auth oauth2=, run =M-x emagent-mcp-login-browser=
+  to open the browser and receive the redirect automatically.
+  Over SSH, run =M-x emagent-mcp-login-headless=, open the displayed
+  URL, then paste the full redirect URL using =Paste callback URL=.
+  A server without client registration needs
   ~:client-id~, and ~:callback-port~ when its client has a fixed
   redirect URI.  ~:scopes~ overrides the scopes that the server
   advertises.
