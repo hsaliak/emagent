@@ -45,11 +45,34 @@
 (ert-deftest emagent-org-inline ()
   "Bold, code and links convert; code contents stay literal."
   (should (equal (emagent-org-convert "Use **bold** and `a **b**` and [docs](https://x.y/z).")
-                 "Use *bold* and ~a **b**~ and [[https://x.y/z][docs]]."))
+                 "Use *bold* and =a **b**= and [[https://x.y/z][docs]]."))
+  (should (equal (emagent-org-convert "`a=b`") "~a=b~"))
   (should (equal (emagent-org-convert "`a~b`") "=a~b="))
   (should (equal (emagent-org-convert
                   "**A** and **B**, [one](https://x.y) and [two](https://y.z)")
                  "*A* and *B*, [[https://x.y][one]] and [[https://y.z][two]]")))
+
+(ert-deftest emagent-org-inline-mixed-delimiters ()
+  "A backup suffix before a space must not end the code span early."
+  (with-temp-buffer
+    (org-mode)
+    (insert (emagent-org-convert "`cp file~ backup && x=y`"))
+    (goto-char (1+ (point-min)))
+    (should (equal (org-element-property :value (org-element-context))
+                   "cp file~ backup && x=y"))))
+
+(ert-deftest emagent-org-inline-file-at-point ()
+  "Keep inline file names recognizable by ffap."
+  (require 'ffap)
+  (let ((file (make-temp-file "emagent-ffap-" nil ".md")))
+    (unwind-protect
+        (with-temp-buffer
+          (org-mode)
+          (insert (emagent-org-convert (format "See `%s`." file)))
+          (goto-char (point-min))
+          (search-forward "emagent-ffap")
+          (should (equal (ffap-file-at-point) file)))
+      (delete-file file))))
 
 (ert-deftest emagent-org-inline-file-line-links ()
   "Convert local file locations while preserving other links and code."
@@ -65,7 +88,7 @@
                   "[[https://example.org/file:42][web]] [[//host/file:42][network]]\n"
                   "[[/ssh:host:/file:42][remote]] [[file:/file::42][Org]]\n"
                   "[[src/main.el:42][relative]] [[/file][file]] [[/file:0][zero]]\n"
-                  "~[example](/file:42)~ and /file:42\n"
+                  "=[example](/file:42)= and /file:42\n"
                   "#+begin_src\n[example](/file:42)\n#+end_src"))))
 
 (ert-deftest emagent-org-streaming-equals-whole ()
@@ -95,8 +118,8 @@
                      (emagent-org-insert-converted c2 sample)
                      (buffer-string))))
     (should (equal inserted expected))
-    (should (string-search "** *Title* and ~code~\n\n" inserted))
-    (should (string-search "**triple** *é* =a~b= `~c~ `unclosed *bold*\n" inserted))
+    (should (string-search "** *Title* and =code=\n\n" inserted))
+    (should (string-search "**triple** *é* =a~b= `=c= `unclosed *bold*\n" inserted))
     (should (string-search "****\n**a*b**\n" inserted))
     (should (string-search "[[https://x][a]][[file:/src/a.el::9][b]] [[https://z][c]]" inserted))
     (should (string-search "  #+begin_src elisp\n,  * starred\n\n,  #+KEY\n  #+end_src\nafter\n"
@@ -131,7 +154,7 @@
       (should (equal (with-temp-buffer
                        (emagent-org-insert-converted conv "**nested** `x`\n")
                        (buffer-string))
-                     "*nested* ~x~\n")))
+                     "*nested* =x=\n")))
     ;; Non-local exit inside inline conversion still widens and clears the work buffer.
     (cl-letf (((symbol-function 'emagent-org--replace-links)
                (lambda () (error "Simulated abort"))))

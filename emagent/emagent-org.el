@@ -22,7 +22,7 @@
 ;;   lines that Org would read as structure (#+, :PROPERTIES:, * at
 ;;   column 0 that are not Markdown headings) are escaped with a comma,
 ;;   like Org itself does inside blocks.
-;;   **bold**, `code`, [text](url) inline markup -> *bold*, ~code~,
+;;   **bold**, `code`, [text](url) inline markup -> *bold*, =code=,
 ;;   [[url][text]].  A target like /path/file:42 becomes file:/path/file::42.
 ;; Inside a source block, lines are escaped the Org way: a line that
 ;; starts with "*" or "#+" gets a leading comma.
@@ -171,8 +171,11 @@ erases the scratch buffer on non-local exit."
 (defun emagent-org--convert-code-span (open close)
   "Convert the Markdown code span from backtick OPEN to CLOSE in place.
 Return the position immediately after the closing delimiter."
-  (let ((delim (if (progn (goto-char (1+ open)) (search-forward "~" close t))
-                   ?= ?~)))
+  ;; Keep the original verbatim rendering for spans containing both markers.
+  (goto-char (1+ open))
+  (let ((delim (if (and (search-forward "=" close t)
+                        (progn (goto-char (1+ open)) (not (search-forward "~" close t))))
+                   ?~ ?=)))
     (goto-char open)
     (delete-char 1)
     (insert-char delim 1)
