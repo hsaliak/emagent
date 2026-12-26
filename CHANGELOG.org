@@ -2,6 +2,12 @@
 
 Notable changes to ~emagent~ and ~emagent-acp~.
 
+* 2026-12-26
+
+- Replace ~emagent-mcp-login~ with ~emagent-mcp-login-browser~ for
+  automatic callback capture and ~emagent-mcp-login-headless~ for
+  pasting the redirect URL without SSH forwarding.
+
 * 2026-12-24
 
 - Add ~emagent-render-budget~ (default 10 ms) to bound non-forced

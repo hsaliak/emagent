@@ -18,7 +18,7 @@ own tools.
       '((linear :url "https://mcp.linear.app/mcp" :auth oauth2)))
 #+end_src
 
-Then run =M-x emagent-mcp-login RET linear=, approve the login in your
+Then run =M-x emagent-mcp-login-browser RET linear=, approve the login in your
 browser, and start a chat.  The agent sees the server as
 =emagent-linear=.
 
@@ -49,7 +49,7 @@ To use a stdio MCP server, configure it in the agent, for example
 | None                            | only ~:url~                                         |
 | Static headers                  | ~:headers (("Name" . "value"))~                     |
 | Static headers from auth-source | ~:headers (("Name" auth-source :host "…" :format "Bearer %s"))~ |
-| OAuth 2.1                       | ~:auth oauth2~, then =M-x emagent-mcp-login=        |
+| OAuth 2.1                       | ~:auth oauth2~, then =M-x emagent-mcp-login-browser=        |
 
 The OAuth login follows the MCP authorization specification:
 
@@ -94,7 +94,7 @@ clashes with a server in the agent's own configuration.
 | Key              | Meaning                                                          |
 |------------------+------------------------------------------------------------------|
 | ~:url~           | The server URL (required): https, or http on a loopback address. |
-| ~:auth~          | ~oauth2~ to log in with =M-x emagent-mcp-login=.                 |
+| ~:auth~          | ~oauth2~ to log in with =M-x emagent-mcp-login-browser= or =M-x emagent-mcp-login-headless=.                 |
 | ~:headers~       | Static headers, an alist ~(NAME . VALUE)~.  VALUE is a string, or ~(auth-source . QUERY)~ with a plist for ~auth-source-search~ and an optional ~:format~ (default ~"%s"~). |
 | ~:client-id~     | The OAuth client id, for servers without client registration.    |
 | ~:callback-port~ | A fixed port for the login redirect, when the client needs one.  |
@@ -123,26 +123,25 @@ has these options:
 
 * Logging in
 
-=M-x emagent-mcp-login= asks for a server with ~:auth oauth2~ and then:
+Choose a command for a server with ~:auth oauth2~.
 
-1. finds the server's authorization server;
-2. registers emagent as a client, or uses ~:client-id~.  A registered
-   client is remembered for the next login;
-3. shows a copyable URL in a terminal or asks before opening your
-   browser in a graphical frame;
-4. waits on =127.0.0.1= for the redirect, and checks its ~state~;
-5. exchanges the code for tokens and stores them.
+- =M-x emagent-mcp-login-browser= asks before opening the browser.
+  Approve the login there.  Emacs listens on =127.0.0.1= and handles
+  the redirect automatically.
+- =M-x emagent-mcp-login-headless= works over SSH without port forwarding.
+  In =*emagent MCP login*=, press =RET= on =Copy URL= or select the URL
+  in your terminal.  Open it in your browser and approve the login.
+  A connection error is expected because Emacs starts no listener.
+  Copy the full =http://127.0.0.1:PORT/callback?…= or
+  =http://localhost:PORT/callback?…= URL from the address bar.
+  Press =RET= on =Paste callback URL=, paste into the minibuffer and
+  press =RET=.  Keep the URL private.  It contains a one-time code.
 
-In terminal Emacs, the =*emagent MCP login*= buffer shows the full URL.
-Press =RET= on =Copy URL= to copy it to the Emacs kill ring.  If your
-terminal does not share the local clipboard, use the terminal's own
-selection and copy command.  The buffer closes on redirect, cancellation
-or timeout.
-
-The browser redirects to =127.0.0.1=.  If Emacs runs over SSH, run the
-forwarding command shown in the buffer on the browser machine first.
-Replace =HOST= with your SSH destination and keep the tunnel open until
-login completes.  Set ~:callback-port~ if you prefer a fixed port.
+Both commands discover the authorization server and use ~:client-id~
+or register a client for reuse.  Set ~:callback-port~ for a fixed port.
+Emacs checks the redirect state, exchanges the code using PKCE and
+stores the tokens.  The login expires after ~emagent-oauth-login-timeout~
+seconds.
 
 =M-x emagent-mcp-logout= forgets the tokens of a server.
 
@@ -205,7 +204,7 @@ metadata, client registration, PKCE and resource indicators.
         (sonda :url "https://api.sondahub.com/mcp/secure" :auth oauth2)))
 #+end_src
 
-1. Run =M-x emagent-mcp-login RET sonda= and approve the login in
+1. Run =M-x emagent-mcp-login-browser RET sonda= and approve the login in
    your browser.  The echo area says
    "Logged in to emagent-sonda; open chats use it from their next
    prompt".
@@ -244,7 +243,7 @@ tokens when you are done.
 * Troubleshooting
 
 - *emagent-NAME left out: not logged in* :: Run
-  =M-x emagent-mcp-login=.
+  =M-x emagent-mcp-login-browser= or =M-x emagent-mcp-login-headless=.
 - *The login expired* :: The server rejected the refresh token.  Log
   in again.
 - *No valid protected resource metadata found* :: The server does not
@@ -257,7 +256,7 @@ tokens when you are done.
   redirect URI has a fixed port.
 - *Cannot read …emagent-oauth.plist* :: The store could not be
   decrypted, for example because the passphrase prompt was cancelled.
-  The next =M-x emagent-mcp-login= reads it again.
+  Either login command reads it again.
 
 To tell a server problem from a setup problem, try the public test
 server in [[*Example: Sondahub][Example: Sondahub]] first.
