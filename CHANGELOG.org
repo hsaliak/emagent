@@ -2,6 +2,11 @@
 
 Notable changes to ~emagent~ and ~emagent-acp~.
 
+* 2026-12-27
+
+- Set ~:oauth-resource~ in ~emagent-mcp-servers~ when a server uses a
+  different URL on the same HTTPS origin for OAuth and MCP requests.
+
 * 2026-12-26
 
 - Prefer Org verbatim markup for inline code so ~ffap~ recognizes

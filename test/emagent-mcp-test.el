@@ -213,6 +213,65 @@ A function gets the form or JSON body and returns (STATUS JSON).")
       (emagent-mcp-test--store-token :access-token "AT1")
       (should (emagent-mcp-stale-p resolution)))))
 
+(ert-deftest emagent-mcp-resource-override ()
+  "Use the resource for login and refresh, keeping the transport URL."
+  (let ((resource "https://mcp.example.com"))
+    (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2
+                                   :oauth-resource ,resource))
+      (setq emagent-mcp-test--routes
+            (cons `(("GET" . "https://mcp.example.com/.well-known/oauth-protected-resource")
+                    200 (:resource ,resource :authorization_servers [,emagent-mcp-test--issuer]))
+                  (append '((("POST" . "https://auth.example.com/register") 201 (:client_id "dyn"))
+                            (("POST" . "https://auth.example.com/token")
+                             200 (:access_token "old" :token_type "Bearer"
+                                  :refresh_token "R" :expires_in 1)))
+                          (emagent-mcp-test--discovery))))
+      (let (shown)
+        (cl-letf (((symbol-function 'emagent-oauth--show-url)
+                   (lambda (login url _host)
+                     (setq shown url)
+                     (emagent-oauth--paste
+                      login (concat (emagent-mcp-test--param url "redirect_uri")
+                                    "?code=C1&state=" (emagent-mcp-test--param url "state"))))))
+          (emagent-mcp-login-headless 'docs)
+          (should (emagent-test-wait (lambda () shown) 2))
+          (should (equal (emagent-mcp-test--param shown "resource") resource))))
+      (should (equal (cadr (assoc "resource" (emagent-mcp-test--sent
+                                             "POST" "https://auth.example.com/token")))
+                     resource))
+      (setq emagent-mcp-test--routes
+            '((("POST" . "https://auth.example.com/token")
+               200 (:access_token "new" :token_type "Bearer"))))
+      (let* ((resolution (emagent-mcp-test--resolve))
+             (servers (plist-get resolution :servers))
+             (form (emagent-mcp-test--sent "POST" "https://auth.example.com/token")))
+        (should (equal (cadr (assoc "resource" form)) resource))
+        (should (equal (plist-get (aref servers 0) :url) emagent-mcp-test--url))
+        (should (equal (emagent-mcp-test--header servers "Authorization") "Bearer new"))
+        (should (string-match-p "logged in" (emagent-mcp--auth-status (cdar emagent-mcp-servers))))
+        (should-not (emagent-mcp-stale-p resolution))
+        (emagent-mcp-logout 'docs)
+        (should-not (emagent-oauth-token resource))
+        (should (emagent-mcp-stale-p resolution))))))
+
+(ert-deftest emagent-mcp-resource-origin ()
+  "Reject unsafe overrides before login or token lookup."
+  (should (equal (emagent-mcp--resource
+                  '(:url "https://mcp.example.com:443/mcp"
+                    :oauth-resource "https://mcp.example.com"))
+                 "https://mcp.example.com"))
+  (dolist (resource '("https://other.example.com" "https://mcp.example.com:444"
+                      "http://mcp.example.com" "https://user@mcp.example.com"
+                      "https://mcp.example.com/#fragment" "/"))
+    (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2
+                                   :oauth-resource ,resource))
+      (should-error (emagent-mcp-login-browser 'docs) :type 'user-error)
+      (let ((resolution (emagent-mcp-test--resolve)))
+        (should (equal [] (plist-get resolution :servers)))
+        (should-not (plist-get resolution :tokens))
+        (should (string-match-p ":oauth-resource" (car (plist-get resolution :notes)))))
+      (should-not emagent-mcp-test--requests))))
+
 (ert-deftest emagent-mcp-resolve-refreshes-an-expired-token ()
   "An expired token with a refresh token is refreshed and rotated first."
   (emagent-mcp-test-with `((docs :url ,emagent-mcp-test--url :auth oauth2))
