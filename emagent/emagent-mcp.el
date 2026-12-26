@@ -165,8 +165,8 @@ session."
   (let ((plist (cdr server)))
     (append (list :note (format "%s left out: %s" (emagent-mcp--wire-name (car server))
                                 (error-message-string err)))
-            (when-let* ((_ (emagent-mcp--oauth-p plist))
-                        (resource (ignore-errors (emagent-mcp--resource plist))))
+            (when-let* ((resource (and (emagent-mcp--oauth-p plist)
+                                       (ignore-errors (emagent-mcp--resource plist)))))
               (list :token (cons resource nil))))))
 
 (defun emagent-mcp--resolution (results)
