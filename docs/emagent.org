@@ -471,7 +471,9 @@ A server needs no credentials, or uses static headers, or uses OAuth:
   A server without client registration needs
   ~:client-id~, and ~:callback-port~ when its client has a fixed
   redirect URI.  ~:scopes~ overrides the scopes that the server
-  advertises.
+  advertises.  Set ~:oauth-resource~ if the service documents a
+  different OAuth resource on the same HTTPS origin.  Entries with
+  the same resource share a login.  Keep the MCP endpoint in ~:url~.
 
 The OAuth tokens are kept in ~emagent-oauth-store-file~, a plstore
 whose tokens are encrypted with GnuPG.  emagent gives agents only the

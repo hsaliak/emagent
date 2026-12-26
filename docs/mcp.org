@@ -94,11 +94,28 @@ clashes with a server in the agent's own configuration.
 | Key              | Meaning                                                          |
 |------------------+------------------------------------------------------------------|
 | ~:url~           | The server URL (required): https, or http on a loopback address. |
+| ~:oauth-resource~ | OAuth resource identifier on the same HTTPS origin. Defaults to ~:url~. |
 | ~:auth~          | ~oauth2~ to log in with =M-x emagent-mcp-login-browser= or =M-x emagent-mcp-login-headless=.                 |
 | ~:headers~       | Static headers, an alist ~(NAME . VALUE)~.  VALUE is a string, or ~(auth-source . QUERY)~ with a plist for ~auth-source-search~ and an optional ~:format~ (default ~"%s"~). |
 | ~:client-id~     | The OAuth client id, for servers without client registration.    |
 | ~:callback-port~ | A fixed port for the login redirect, when the client needs one.  |
 | ~:scopes~        | OAuth scopes, a list of strings.  The default is what the server advertises. |
+
+If the service identifies the site root as its OAuth resource but
+accepts MCP requests at ~/mcp~, keep the endpoint in ~:url~ and set
+the resource explicitly.
+
+#+begin_src emacs-lisp
+(setq emagent-mcp-servers
+      '((docs :url "https://mcp.example.com/mcp" :auth oauth2
+              :oauth-resource "https://mcp.example.com")))
+#+end_src
+
+Use the resource identifier documented by the service.  Both URLs
+must use HTTPS with the same host and effective port for an override.
+Emagent checks discovery metadata against that identifier and uses
+it for authorization, token exchange and refresh.  Entries with the
+same resource share a login.  Logging out of one logs out all of them.
 
 For the auth-source example, ~~/.authinfo.gpg~ has a line such as:
 
@@ -247,7 +264,8 @@ tokens when you are done.
 - *The login expired* :: The server rejected the refresh token.  Log
   in again.
 - *No valid protected resource metadata found* :: The server does not
-  publish RFC 9728 metadata at its URL.  Check the URL: some services
+  publish matching RFC 9728 metadata at its URL.  If the service
+  documents a separate resource, see ~:oauth-resource~ above.  Check the URL: some services
   have an older endpoint next to a current one, for example
   =https://mcp.atlassian.com/v2/mcp= rather than =…/v1/mcp=.
 - *The server needs a pre-registered client: set :client-id* :: The

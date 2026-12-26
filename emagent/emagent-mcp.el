@@ -22,6 +22,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'url-parse)
 (require 'emagent-acp)
 
 ;; Load the OAuth and auth-source code only when a server needs it.
@@ -47,6 +48,9 @@ PLIST has these keys:
 
   :url           The https URL of the MCP server (required).
   :auth          `oauth2' for browser or headless login.
+  :oauth-resource OAuth resource URL (defaults to :url).  An override
+                 must share the HTTPS origin of :url.  Servers with
+                 the same resource share a login.
   :headers       Static headers, an alist (HEADER . VALUE).  VALUE is
                  a string, or (auth-source . QUERY) where QUERY is a
                  plist for `auth-source-search' plus an optional
@@ -86,11 +90,31 @@ credentials to another server."
   "Return non-nil when the server PLIST logs in with OAuth."
   (eq (plist-get plist :auth) 'oauth2))
 
+(defun emagent-mcp--https-origin (url)
+  "Return the host and effective port of HTTPS URL, or nil."
+  (when (stringp url)
+    (let ((parsed (url-generic-parse-url url)))
+      (and (equal (url-type parsed) "https")
+           (url-host parsed)
+           (not (url-user parsed))
+           (not (url-target parsed))
+           (cons (url-host parsed) (url-port parsed))))))
+
+(defun emagent-mcp--resource (plist)
+  "Return the OAuth resource of server PLIST, checking any override."
+  (let ((url (plist-get plist :url))
+        (resource (plist-get plist :oauth-resource)))
+    (if (not resource) url
+      (let ((origin (emagent-mcp--https-origin url)))
+        (unless (and origin (equal origin (emagent-mcp--https-origin resource)))
+          (user-error ":oauth-resource must share the HTTPS origin of :url"))
+        resource))))
+
 (defun emagent-mcp-resolve (connection callback)
   "Build the MCP servers for a session on CONNECTION, then call CALLBACK.
 CALLBACK gets a resolution plist: `:servers', the vector for
 `mcpServers'; `:notes', messages for the chat; and `:tokens', an
-alist (URL . ACCESS-TOKEN) of the OAuth servers, the token nil when
+alist (RESOURCE . ACCESS-TOKEN) of the OAuth servers, the token nil when
 there was none.  CALLBACK is called at once unless a token needs a
 refresh.  With servers, resolve them from a timer: reading secrets
 may ask for a passphrase, which must not happen in the drain of the
@@ -136,13 +160,14 @@ CALLBACK is always called."
 
 (defun emagent-mcp--left-out (server err)
   "Return the result of SERVER, an entry of `emagent-mcp-servers', for ERR.
-An OAuth server keeps its URL, so a later login reconnects the
+An OAuth server keeps its resource, so a later login reconnects the
 session."
   (let ((plist (cdr server)))
     (append (list :note (format "%s left out: %s" (emagent-mcp--wire-name (car server))
                                 (error-message-string err)))
-            (when (emagent-mcp--oauth-p plist)
-              (list :token (cons (plist-get plist :url) nil))))))
+            (when-let* ((_ (emagent-mcp--oauth-p plist))
+                        (resource (ignore-errors (emagent-mcp--resource plist))))
+              (list :token (cons resource nil))))))
 
 (defun emagent-mcp--resolution (results)
   "Combine the per-server RESULTS into a resolution plist."
@@ -152,7 +177,7 @@ session."
 (defun emagent-mcp--resolve-server (name plist callback)
   "Resolve the server NAME with PLIST and call CALLBACK with a result plist.
 The result has `:entry' (an McpServer plist, or nil to leave the
-server out), `:note' and, for OAuth, `:token' (URL . ACCESS-TOKEN)."
+server out), `:note' and, for OAuth, `:token' (RESOURCE . ACCESS-TOKEN)."
   (let ((url (plist-get plist :url))
         (wire (emagent-mcp--wire-name name)))
     (if (not (emagent-oauth-secure-url-p url))
@@ -161,7 +186,8 @@ server out), `:note' and, for OAuth, `:token' (URL . ACCESS-TOKEN)."
         (cond
          ((stringp headers)
           (funcall callback (list :note (format "%s left out: %s" wire headers))))
-         ((emagent-mcp--oauth-p plist) (emagent-mcp--with-token wire url headers callback))
+         ((emagent-mcp--oauth-p plist)
+          (emagent-mcp--with-token wire url (emagent-mcp--resource plist) headers callback))
          (t (funcall callback (list :entry (emagent-mcp--entry wire url headers)))))))))
 
 (defun emagent-mcp--entry (wire url headers)
@@ -198,27 +224,29 @@ VALUE is a string or (auth-source . QUERY), as in `emagent-mcp-servers'."
       (and (stringp secret)
            (format (or (plist-get (cdr value) :format) "%s") secret))))))
 
-(defun emagent-mcp--with-token (wire url headers callback)
+(defun emagent-mcp--with-token (wire url resource headers callback)
   "Call CALLBACK with the result for the OAuth server WIRE at URL.
-HEADERS are its static headers.  Refresh an expiring token first."
-  (let ((token (emagent-oauth-token url))
+Use RESOURCE for OAuth and HEADERS for static headers.
+Refresh an expiring token first."
+  (let ((token (emagent-oauth-token resource))
         (done (lambda (token note)
                 (funcall callback
                          (list :entry (and token (emagent-mcp--entry
                                                   wire url (emagent-mcp--authorize headers token)))
                                :note note
-                               :token (cons url (plist-get (emagent-oauth-token url) :access-token)))))))
+                               :token (cons resource (plist-get (emagent-oauth-token resource) :access-token)))))))
     (cond
      ((emagent-oauth-token-valid-p token) (funcall done token nil))
-     ((emagent-oauth-refreshable-p url token)
+     ((emagent-oauth-refreshable-p resource token)
       (emagent-oauth-refresh
-       url (lambda (new message)
-             ;; A login that finished meanwhile replaces a dropped refresh.
-             (let ((new (or new (let ((current (emagent-oauth-token url)))
-                                  (and (emagent-oauth-token-valid-p current) current)))))
-               (funcall done new (and (not new)
-                                      (format "%s left out: %s; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless"
-                                              wire message)))))))
+       resource
+       (lambda (new message)
+         ;; A login that finished meanwhile replaces a dropped refresh.
+         (let ((new (or new (let ((current (emagent-oauth-token resource)))
+                              (and (emagent-oauth-token-valid-p current) current)))))
+           (funcall done new (and (not new)
+                                  (format "%s left out: %s; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless"
+                                          wire message)))))))
      (t (funcall done nil (format "%s left out: not logged in; M-x emagent-mcp-login-browser or M-x emagent-mcp-login-headless" wire))))))
 
 (defun emagent-mcp--authorize (headers token)
@@ -232,11 +260,11 @@ HEADERS are its static headers.  Refresh an expiring token first."
 That is when a stored access token differs from the one the
 session got (after a login, logout or refresh elsewhere), or when it
 expires soon and a refresh may still work."
-  (cl-loop for (url . used) in (plist-get resolution :tokens)
-           for token = (emagent-oauth-token url)
+  (cl-loop for (resource . used) in (plist-get resolution :tokens)
+           for token = (emagent-oauth-token resource)
            thereis (or (not (equal used (plist-get token :access-token)))
                        (and (not (emagent-oauth-token-valid-p token))
-                            (emagent-oauth-refreshable-p url token)))))
+                            (emagent-oauth-refreshable-p resource token)))))
 
 ;;;; Commands
 
@@ -268,10 +296,10 @@ expires soon and a refresh may still work."
 (defun emagent-mcp--login (name headless)
   "Log in to NAME, requesting a pasted callback when HEADLESS."
   (let* ((plist (emagent-mcp--server name))
-         (url (plist-get plist :url))
+         (resource (emagent-mcp--resource plist))
          (wire (emagent-mcp--wire-name name)))
     (emagent-oauth-login
-     url :headless headless
+     resource :headless headless
      :client-id (plist-get plist :client-id)
      :callback-port (plist-get plist :callback-port)
      :scopes (plist-get plist :scopes)
@@ -284,7 +312,7 @@ expires soon and a refresh may still work."
   "Forget the OAuth tokens of the MCP server NAME of `emagent-mcp-servers'.
 Open chats drop the server at their next prompt."
   (interactive (list (emagent-mcp--read-server "Log out of MCP server: ")))
-  (emagent-oauth-logout (plist-get (emagent-mcp--server name) :url))
+  (emagent-oauth-logout (emagent-mcp--resource (emagent-mcp--server name)))
   (message "Logged out of %s" (emagent-mcp--wire-name name)))
 
 ;;;; Status
@@ -297,14 +325,16 @@ Open chats drop the server at their next prompt."
             "MCP servers (emagent): not sent, the agent has no HTTP MCP support")
           (mapcar (lambda (server)
                     (format "  %-24s %s" (emagent-mcp--wire-name (car server))
-                            (emagent-mcp--auth-status (cdr server))))
+                            (condition-case err
+                                (emagent-mcp--auth-status (cdr server))
+                              (user-error (error-message-string err)))))
                   servers))))
 
 (defun emagent-mcp--auth-status (plist)
   "Describe the credentials of the server PLIST."
   (if (not (emagent-mcp--oauth-p plist))
       (if (plist-get plist :headers) "static headers" "no credentials")
-    (let* ((token (emagent-oauth-token (plist-get plist :url)))
+    (let* ((token (emagent-oauth-token (emagent-mcp--resource plist)))
            (expires (plist-get token :expires-at)))
       (cond
        ((not token) "OAuth: not logged in")
