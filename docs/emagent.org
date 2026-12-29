@@ -240,6 +240,13 @@ context used and the cost when the agent reports them.  =C-c C-k=
 cancels the turn.  When a turn ends in a chat that no window shows,
 the echo area says so.
 
+To redirect a running agent, type a new prompt and press =C-u C-c C-k=
+(=M-x emagent-interrupt-and-send=).  Emagent cancels the current turn
+and waits for it to end before sending the prompt in the same session.
+Cancellation does not undo completed actions.  If you edit the draft
+or change attachments while waiting, press =C-c C-c= when ready to send.
+If the session is idle, the command sends immediately.
+
 =C-c C-a= attaches a file to the next prompt.  You can also type
 =@path= in the prompt, relative to the session directory.  Use the file
 picker for paths with spaces.  Automatic attachments skip sensitive
