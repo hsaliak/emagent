@@ -446,6 +446,66 @@
 
 ;;;; Prompts, commands, config
 
+(ert-deftest emagent-interrupt-and-send-prefix ()
+  "A prefix cancels once and waits for the old prompt to resolve."
+  (dolist (reason '("cancelled" "end_turn"))
+    (emagent-test-with-chat chat
+      (let ((view (emagent-test-chat-view chat))
+            (wire (emagent-test-chat-wire chat)))
+        (emagent-test--prompt chat "first")
+        (with-current-buffer (emagent--view-buffer view)
+          (should-error (emagent-interrupt-and-send) :type 'user-error)
+          (emagent--set-input view "second")
+          (let ((current-prefix-arg '(4)))
+            (call-interactively (key-binding (kbd "C-c C-k"))))
+          (should-error (emagent-interrupt-and-send) :type 'user-error))
+        (should (equal (plist-get (emagent-test-wire-last wire) :method) "session/cancel"))
+        (emagent-test--end-turn chat reason)
+        (should (emagent-test-wait (lambda () (string-empty-p (emagent--input view))) 1))
+        (let ((blocks (emagent-acp-json-get (emagent-test-wire-last wire) :params :prompt)))
+          (should (equal (plist-get (aref blocks 0) :text) "second")))
+        (emagent-test--end-turn chat)))))
+
+(ert-deftest emagent-interrupt-and-send-idle ()
+  "The named command sends immediately when idle."
+  (emagent-test-with-chat chat
+    (let ((view (emagent-test-chat-view chat)))
+      (with-current-buffer (emagent--view-buffer view)
+        (emagent--set-input view "hello")
+        (call-interactively #'emagent-interrupt-and-send))
+      (should (eq (emagent-acp-session-state (emagent-test-chat-session chat)) 'prompting))
+      (should (string-empty-p (emagent--input view))))))
+
+(ert-deftest emagent-interrupt-preserves-edits ()
+  "Do not send changes made while cancellation is pending."
+  (emagent-test-with-chat chat
+    (let ((view (emagent-test-chat-view chat)))
+      (emagent-test--prompt chat "first")
+      (with-current-buffer (emagent--view-buffer view)
+        (emagent--set-input view "second")
+        (emagent-interrupt-and-send)
+        (emagent--set-input view "edited"))
+      (emagent-test--end-turn chat "cancelled")
+      (should (emagent-test-wait
+               (lambda () (string-search "Draft changed" (emagent-test--body chat))) 1))
+      (should (equal (emagent--input view) "edited"))
+      (should (eq (emagent-acp-session-state (emagent-test-chat-session chat)) 'idle)))))
+
+(ert-deftest emagent-interrupt-preserves-draft-on-error ()
+  "An error ending the old prompt leaves the follow-up unsent."
+  (emagent-test-with-chat chat
+    (let ((view (emagent-test-chat-view chat))
+          (request (emagent-test--prompt chat "first")))
+      (with-current-buffer (emagent--view-buffer view)
+        (emagent--set-input view "second")
+        (emagent-interrupt-and-send))
+      (emagent-test-feed (emagent-acp-connection-rpc (emagent-test-chat-connection chat))
+                         (list :jsonrpc "2.0" :id (plist-get request :id)
+                               :error '(:code -32603 :message "failed")))
+      (emagent-test--render chat)
+      (should (string-search "Follow-up not sent" (emagent-test--body chat)))
+      (should (equal (emagent--input view) "second")))))
+
 (ert-deftest emagent-attachments-become-blocks ()
   "Attached files go with the next prompt as resources, then clear."
   (emagent-test-with-chat chat

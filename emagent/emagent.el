@@ -3435,6 +3435,18 @@ is sent."
             :exit-function (lambda (candidate status)
                              (emagent--complete-file-exit quoted candidate status))))))
 
+(defun emagent--send-input (view input)
+  "Send confirmed INPUT from VIEW and clear it on success."
+  (let ((before (emagent--view-attachments view)) (sent nil))
+    ;; A send that fails must not leave the mentions for the next prompt.
+    (unwind-protect
+        (progn (emagent--attach-mentions view input)
+               (emagent-send-text view input)
+               (setq sent t))
+      (unless sent (setf (emagent--view-attachments view) before))))
+  (let ((inhibit-read-only t)) (emagent--set-input view ""))
+  (setq emagent--history-index nil))
+
 (defun emagent-send (&optional command)
   "Send the prompt in the input area at the end of the buffer.
 When the input is empty, send the active region, else read a
@@ -3447,15 +3459,7 @@ an agent command first."
      (command (emagent-send-command))
      ((not (string-empty-p input))
       (emagent--confirm-large-input input)
-      (let ((before (emagent--view-attachments view)) (sent nil))
-        ;; A send that fails must not leave the mentions for the next prompt.
-        (unwind-protect
-            (progn (emagent--attach-mentions view input)
-                   (emagent-send-text view input)
-                   (setq sent t))
-          (unless sent (setf (emagent--view-attachments view) before))))
-      (let ((inhibit-read-only t)) (emagent--set-input view ""))
-      (setq emagent--history-index nil))
+      (emagent--send-input view input))
      ((use-region-p)
       (emagent-send-text view (prog1 (buffer-substring-no-properties
                                       (region-beginning) (region-end))
@@ -3496,11 +3500,66 @@ Respect narrowing.  When VIEW is nil, select an existing chat."
                   "")))
     (emagent-send-text view (string-trim-right (format "/%s %s" name input)))))
 
-(defun emagent-cancel ()
-  "Cancel the running turn of this session."
+(defun emagent--send-after-interrupt (view session input attachments)
+  "Send INPUT in VIEW if SESSION and ATTACHMENTS are still current."
+  (when (and (buffer-live-p (emagent--view-buffer view))
+             (eq session (emagent--view-session view)))
+    (with-current-buffer (emagent--view-buffer view)
+      (cond
+       ((not (and (equal input (string-trim (emagent--input view)))
+                  (equal attachments (emagent--view-attachments view))))
+        (emagent--note view "Draft changed while cancelling.  Send it when ready."))
+       (t
+        (condition-case err
+            (emagent--send-input view input)
+          (error (emagent--note view (format "Prompt not sent: %s"
+                                             (error-message-string err))))))))))
+
+(defun emagent--interrupt (view session input)
+  "Cancel the turn of SESSION and send INPUT from VIEW when it ends."
+  (let ((attachments (copy-sequence (emagent--view-attachments view)))
+        watch)
+    (setq watch
+          (lambda (session change)
+            (when (or (eq (plist-get change :type) 'turn-end)
+                      (eq (emagent-acp-session-state session) 'closed))
+              (emagent-acp-session-unsubscribe session watch)
+              ;; Let all subscribers finish the old turn before starting another.
+              (if (and (plist-get change :stop-reason)
+                       (eq (emagent-acp-session-state session) 'idle))
+                  (run-at-time 0 nil #'emagent--send-after-interrupt
+                               view session input attachments)
+                (when (and (buffer-live-p (emagent--view-buffer view))
+                           (eq session (emagent--view-session view)))
+                  (emagent--note view "Turn failed.  Follow-up not sent."))))))
+    (if (emagent-acp-cancel session)
+        (emagent-acp-session-subscribe session watch)
+      (user-error "No running turn to interrupt"))))
+
+(defun emagent-interrupt-and-send ()
+  "Cancel the running turn and send the chat input as a new turn.
+If idle, send immediately.  Editing the draft or changing attachments
+while cancellation is pending leaves the draft unsent."
   (interactive)
-  (unless (emagent-acp-cancel (emagent--session))
-    (message "Nothing to cancel")))
+  (let* ((view (emagent--view))
+         (session (emagent--view-session view))
+         (input (string-trim (emagent--input view))))
+    (when (string-empty-p input)
+      (user-error "Nothing to send"))
+    (emagent--confirm-large-input input)
+    (pcase (and session (emagent-acp-session-state session))
+      ('prompting (emagent--interrupt view session input))
+      ('cancelling (user-error "Already cancelling this turn"))
+      (_ (emagent--send-input view input)))))
+
+(defun emagent-cancel (&optional send)
+  "Cancel the running turn of this session.
+With prefix argument SEND, call `emagent-interrupt-and-send'."
+  (interactive "P")
+  (if send
+      (emagent-interrupt-and-send)
+    (unless (emagent-acp-cancel (emagent--session))
+      (message "Nothing to cancel"))))
 
 (defun emagent--last-message (session role)
   "Return the text of the newest message of SESSION with ROLE, or nil."

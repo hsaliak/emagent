@@ -50,7 +50,7 @@ keys with ~keymap-set~ on ~emagent-mode-map~.
 |---+---+---|
 | ~C-c C-c~ | ~emagent-send~ | Send the prompt (~C-u~ picks an agent command; empty prompt sends region or reads from minibuffer). |
 | ~RET~ | ~emagent-return~ | Send prompt in the input area (when ~emagent-send-on-return~ is non-nil), visit location on a tool call, or Org ~RET~ elsewhere. |
-| ~C-c C-k~ | ~emagent-cancel~ | Cancel the active turn. |
+| ~C-c C-k~ | ~emagent-cancel~ | Cancel the active turn.  With ~C-u~, also send the draft (~emagent-interrupt-and-send~). |
 | ~C-c =~ | ~emagent-menu~ | Open the chat transient menu. |
 | ~C-c C-s~ | ~emagent-switch-session~ | Switch session (~C-u~ toggles replacing vs. keeping the current buffer). |
 | ~C-c C-t~ | ~emagent-set-permission-policy~ | Set permission policy (~ask~, ~allow~, or ~reject~). |

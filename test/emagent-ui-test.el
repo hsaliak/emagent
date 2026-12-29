@@ -1583,7 +1583,10 @@ closing the menu leaves its key map behind; the binding undoes that."
                        (emagent-start "fake" (make-temp-file "emagent-lazy" t))))
           (should-not (emagent--view-session view))
           (should (equal "initialize" (plist-get (emagent-test-wire-last wire) :method)))
-          (emagent-send-text view "hello")
+          (with-current-buffer (emagent--view-buffer view)
+            (emagent--set-input view "hello")
+            (call-interactively #'emagent-interrupt-and-send)
+            (should (string-empty-p (emagent--input view))))
           (should (equal "session/new" (plist-get (emagent-test-wire-last wire) :method)))
           (emagent-test-feed rpc (list :jsonrpc "2.0"
                                        :id (plist-get (emagent-test-wire-last wire) :id)
