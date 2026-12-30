@@ -1025,6 +1025,23 @@ closing the menu leaves its key map behind; the binding undoes that."
           (delete-region (emagent--view-input view) (point-max))
           (should-not (overlay-get overlay 'after-string)))))))
 
+(ert-deftest emagent-ui-placeholder-shows-interrupt-during-turn ()
+  "The empty input offers interrupt and send only while a turn runs."
+  (emagent-test-with-chat chat
+    (emagent-ui-test--in chat
+      (let* ((view emagent--buffer-view)
+             (overlay (emagent--view-placeholder view))
+             (idle (overlay-get overlay 'after-string)))
+        (emagent-test--prompt chat "x")
+        (should (equal (overlay-get overlay 'after-string)
+                       "Write a message to the agent, then press C-u C-c C-k to interrupt and send"))
+        (emagent--set-input view "draft")
+        (should-not (overlay-get overlay 'after-string))
+        (emagent--set-input view "")
+        (should (string-search "C-u C-c C-k" (overlay-get overlay 'after-string)))
+        (emagent-test--end-turn chat)
+        (should (equal idle (overlay-get overlay 'after-string)))))))
+
 (ert-deftest emagent-ui-prompt-shows-the-agent-works ()
   "While a turn runs the prompt shows a spinner frame, then the glyph again."
   (emagent-test-with-chat chat

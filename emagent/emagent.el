@@ -252,16 +252,20 @@ adds a line and only \\[emagent-send] sends."
 
 (defcustom emagent-placeholder 'default
   "Hint shown after the prompt while the input is empty.
-The value `default' builds it from `emagent-send-on-return'; nil shows none."
+The default shows how to interrupt and send during a running turn.
+Otherwise it follows `emagent-send-on-return'.  Use nil for no hint."
   :type '(choice (const :tag "Default" default) (const :tag "None" nil) string)
   :group 'emagent)
 
-(defun emagent--placeholder-text ()
-  "Return the hint for an empty input, or nil."
+(defun emagent--placeholder-text (&optional prompting)
+  "Return the empty input hint, using PROMPTING for a running turn."
   (pcase emagent-placeholder
-    ('default (if emagent-send-on-return
-                  "Message the agent: RET sends, C-j adds a line, / commands, @ files"
-                "Message the agent: C-c C-c sends, RET adds a line, / commands, @ files"))
+    ('default
+     (cond
+      (prompting "Write a message to the agent, then press C-u C-c C-k to interrupt and send")
+      (emagent-send-on-return
+       "Message the agent: RET sends, C-j adds a line, / commands, @ files")
+      (t "Message the agent: C-c C-c sends, RET adds a line, / commands, @ files")))
     ((pred stringp) emagent-placeholder)))
 
 (defcustom emagent-transcript-max-size 500000
@@ -563,6 +567,10 @@ chunks held so far and return nil."
 
 (defun emagent--on-change (view session change)
   "Queue the rendering of CHANGE of SESSION in VIEW."
+  (when (and (memq (plist-get change :type) '(state turn-end))
+             (buffer-live-p (emagent--view-buffer view)))
+    (with-current-buffer (emagent--view-buffer view)
+      (emagent--update-placeholder)))
   (let ((holding (emagent--view-echo-remaining view)))
     (cond
      ((and holding (emagent--echo-change-p session change))
@@ -2457,15 +2465,18 @@ Only the `display' property changes, so the text does not."
 (defun emagent--update-placeholder (&optional _beg end _len)
   "Show the hint of the input of this buffer when the input is empty.
 For `after-change-functions': a change that ends at END above the
-input, such as the output of the agent, is ignored.  The overlay is touched only
-when the input becomes empty or stops being empty."
+input, such as the output of the agent, is ignored.  Refresh the overlay
+only when the hint changes."
   (when-let* ((view emagent--buffer-view)
               (overlay (emagent--view-placeholder view))
               (input (emagent--view-input view))
               ((or (null end) (>= end input))))
     (let ((shown (overlay-get overlay 'after-string))
-          (text (and (= input (point-max)) (emagent--placeholder-text))))
-      (unless (eq (and shown t) (and text t))
+          (text (when (= input (point-max))
+                  (emagent--placeholder-text
+                   (when-let* ((session (emagent--view-session view)))
+                     (eq (emagent-acp-session-state session) 'prompting))))))
+      (unless (equal shown text)
         (move-overlay overlay input input)
         (overlay-put overlay 'after-string
                      (and text (propertize text 'face 'shadow 'cursor 0)))))))

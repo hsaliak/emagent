@@ -2,6 +2,11 @@
 
 Notable changes to ~emagent~ and ~emagent-acp~.
 
+* 2026-12-30
+
+- Show ~C-u C-c C-k~ in the empty chat input while a turn runs so you
+  can interrupt the agent and send a new message.
+
 * 2026-12-29
 
 - Use ~C-u C-c C-k~ (~M-x emagent-interrupt-and-send~) to cancel a
